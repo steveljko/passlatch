@@ -1,0 +1,25 @@
+# Build output
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# Local data, never commit
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+setup-token
+.env
+.env.*
+
+# Front-end build copied in for embedding
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep
+
+# Editors
+.idea/
+.vscode/
+.DS_Store
