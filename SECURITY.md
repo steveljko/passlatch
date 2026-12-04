@@ -1,0 +1,67 @@
+# Security
+
+## Threat model
+
+passlatch is built so that **a full compromise of the server, its database
+or its backups does not reveal vault contents.**
+
+**What we protect against**
+
+- *A curious or compromised server operator, or a database/backup leak.*
+  Vault items, names, URLs, notes, folders and tags are encrypted on the
+  client. The server stores ciphertext and wrapped keys and never receives
+  the master password (OPAQUE, RFC 9807), the Secret Key or any usable key.
+  An attacker with the database gets OPAQUE records, which allow offline
+  guessing only by running the OPRF with the server's key, and wrapped keys
+  that also need the Secret Key.
+- *Online password guessing and account enumeration.* OPAQUE login answers
+  unknown and disabled accounts with a fake record derived from the email,
+  so they look like real ones. Sign-in, sign-up, setup and invite routes
+  are rate limited per IP and per account, with exponential lockout.
+- *Session theft and CSRF.* 256-bit session tokens stored only as SHA-256
+  hashes, in `__Host-` cookies that are `HttpOnly`, `Secure` and
+  `SameSite=Strict`; idle and absolute timeouts; a per-session CSRF header on
+  every state-changing request; JSON-only bodies. The session token is
+  replaced when the second factor completes. Changing the password signs
+  out every other session.
+- *Cross-user access bugs.* Access is checked in the API, again in the store
+  layer, and on Postgres a third time by row-level security on `items` and
+  `item_access` (when the server connects as a non-superuser role).
+- *Hostile front-end injection.* Strict CSP with Trusted Types,
+  `frame-ancestors 'none'`, COOP/CORP, no CORS unless configured.
+- *Someone claiming a fresh server.* Setup requires a one-time token from the
+  logs or the data volume, and is closed for good once done.
+
+**What we do not protect against**
+
+- A compromised client device or browser (malware, a malicious extension),
+  or a server that is modified to serve a malicious front end. The front end
+  is the trust anchor for the zero-knowledge property; serve it only from a
+  build you trust.
+- Weak master passwords combined with a stolen database *and* Secret Key.
+- Metadata analysis: the server sees who has an account, how many items they
+  have, their sizes, when they change, who shares with whom, and IP
+  addresses.
+- Denial of service by locking out an account through repeated failed
+  sign-ins (lockouts are capped at 15 minutes).
+- Recovery: no one, including admins, can recover a vault without the master
+  password and Secret Key.
+
+**Server secrets.** The OPAQUE server key and the cookie key live in the data
+directory (`0600`) or come from `_FILE` secrets. They cannot decrypt vaults.
+A leaked OPAQUE key lets an attacker impersonate the server to clients and,
+with the database, mount offline guessing; rotate it by re-registering
+users. Logs never contain request bodies, tokens, cookies, OPAQUE messages
+or blobs; the only secret ever logged is the one-time setup token, by
+design, before setup.
+
+## Reporting a vulnerability
+
+Please report vulnerabilities privately, not in public issues. Use the
+repository's private vulnerability reporting ("Report a vulnerability"
+under the Security tab) or contact the maintainer directly.
+
+Include what you found, how to reproduce it and the impact you expect. We
+will acknowledge reports within 3 working days, keep you informed, and
+credit you in the release notes unless you prefer otherwise. Please give us
+reasonable time to release a fix before disclosing.
