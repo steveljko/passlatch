@@ -1,0 +1,91 @@
+# passlatch with Docker Compose or Podman Compose. Run from this directory.
+#
+#   SQLite:    docker compose --profile sqlite up -d
+#   Postgres:  ./gen-secrets.sh && docker compose --profile postgres up -d
+#
+# Replace `docker compose` with `podman compose` for Podman; nothing else
+# changes. The setup token is printed in the logs on first start:
+#
+#   docker compose logs passlatch-sqlite | grep setup_token
+#
+# Put a reverse proxy with TLS in front (see Caddyfile) and set
+# PASSLATCH_PUBLIC_URL to the URL people will use.
+
+name: passlatch
+
+x-passlatch: &passlatch
+  image: ${PASSLATCH_IMAGE:-localhost/passlatch:latest}
+  build:
+    context: ..
+    dockerfile: deploy/Containerfile
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  ports:
+    - "${PASSLATCH_PORT:-127.0.0.1:8080}:8080"
+  healthcheck:
+    test: ["CMD", "/passlatch", "healthcheck"]
+    interval: 30s
+    timeout: 5s
+    start_period: 15s
+    retries: 3
+
+services:
+  passlatch-sqlite:
+    <<: *passlatch
+    profiles: [sqlite]
+    environment:
+      PASSLATCH_PUBLIC_URL: ${PASSLATCH_PUBLIC_URL:-http://localhost:8080}
+      PASSLATCH_TRUSTED_PROXIES: ${PASSLATCH_TRUSTED_PROXIES:-}
+    volumes:
+      - passlatch-data:/data:Z
+
+  passlatch-postgres:
+    <<: *passlatch
+    profiles: [postgres]
+    environment:
+      PASSLATCH_PUBLIC_URL: ${PASSLATCH_PUBLIC_URL:-http://localhost:8080}
+      PASSLATCH_TRUSTED_PROXIES: ${PASSLATCH_TRUSTED_PROXIES:-}
+      PASSLATCH_DB_DRIVER: postgres
+      PASSLATCH_DATABASE_URL_FILE: /run/secrets/passlatch_db_url
+    secrets:
+      - passlatch_db_url
+    volumes:
+      - passlatch-pg-keys:/data:Z
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    profiles: [postgres]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+      - passlatch_db_password
+    volumes:
+      - postgres-data:/var/lib/postgresql:Z
+      - ./postgres/init-passlatch.sh:/docker-entrypoint-initdb.d/init-passlatch.sh:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d passlatch"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  passlatch_db_password:
+    file: ./secrets/passlatch_db_password
+  passlatch_db_url:
+    file: ./secrets/passlatch_db_url
+
+volumes:
+  passlatch-data:
+  passlatch-pg-keys:
+  postgres-data:

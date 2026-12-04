@@ -1,0 +1,42 @@
+# Multi-stage build for passlatch. Works with `podman build` and
+# `docker build`. Build from the repository root:
+#
+#   podman build --format docker -f deploy/Containerfile -t passlatch .
+#   docker build -f deploy/Containerfile -t passlatch .
+#
+# --format docker keeps the HEALTHCHECK under Podman (OCI images drop it).
+# Multi-arch:  podman build --platform linux/amd64,linux/arm64 --manifest passlatch -f deploy/Containerfile .
+#
+# To embed the front end, copy its build output into internal/web/dist
+# before building, or mount it and set PASSLATCH_WEB_DIR.
+
+ARG GO_VERSION=1.27
+
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:${GO_VERSION}-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/passlatch ./cmd/passlatch \
+ && mkdir -p /out/data
+
+# Distroless static: no shell, no package manager, CA certificates and
+# tzdata only. The nonroot variant runs as UID/GID 65532.
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/passlatch /passlatch
+COPY --from=build --chown=65532:65532 /out/data /data
+ENV PASSLATCH_DATA_DIR=/data \
+    PASSLATCH_LISTEN=:8080
+USER 65532:65532
+EXPOSE 8080
+# /data is the only path the server writes to. Run with a read-only root
+# filesystem, all capabilities dropped and no-new-privileges.
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["/passlatch", "healthcheck"]
+ENTRYPOINT ["/passlatch"]
+CMD ["serve"]

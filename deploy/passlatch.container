@@ -1,0 +1,42 @@
+# Podman Quadlet unit for running passlatch under systemd.
+#
+# Rootless:  ~/.config/containers/systemd/passlatch.container
+# Rootful:   /etc/containers/systemd/passlatch.container
+#
+# Then: systemctl --user daemon-reload && systemctl --user start passlatch
+# (rootless users who want it to run without a login: loginctl enable-linger)
+
+[Unit]
+Description=passlatch password manager server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=passlatch
+Image=localhost/passlatch:latest
+# Listen on loopback only; a reverse proxy on this host terminates TLS.
+PublishPort=127.0.0.1:8080:8080
+Volume=passlatch-data:/data:Z
+Environment=PASSLATCH_PUBLIC_URL=https://vault.example.com
+Environment=PASSLATCH_TRUSTED_PROXIES=127.0.0.1/32
+# For Postgres, add a Podman secret and point the server at it:
+#   printf 'postgres://...' | podman secret create passlatch_db_url -
+# Secret=passlatch_db_url,type=mount,target=/run/secrets/passlatch_db_url,mode=0400,uid=65532
+# Environment=PASSLATCH_DB_DRIVER=postgres
+# Environment=PASSLATCH_DATABASE_URL_FILE=/run/secrets/passlatch_db_url
+User=65532
+Group=65532
+ReadOnly=true
+DropCapability=ALL
+NoNewPrivileges=true
+HealthCmd=/passlatch healthcheck
+HealthInterval=30s
+HealthStartPeriod=15s
+HealthOnFailure=kill
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target
