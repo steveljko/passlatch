@@ -114,10 +114,10 @@ func (s *Store) TouchSession(ctx context.Context, id string, lastSeen time.Time)
 	return err
 }
 
-func (s *Store) PromoteSession(ctx context.Context, id string, newTokenHash []byte, at time.Time) error {
+func (s *Store) PromoteSession(ctx context.Context, id string, newTokenHash []byte, at, expiresAt time.Time) error {
 	q := s.conn(ctx)
-	n, err := q.execN(`UPDATE sessions SET token_hash = ?, mfa_pending = ?, authenticated_at = ?, last_seen_at = ?
-		WHERE id = ? AND mfa_pending = ?`, newTokenHash, false, q.t(at), q.t(at), id, true)
+	n, err := q.execN(`UPDATE sessions SET token_hash = ?, mfa_pending = ?, authenticated_at = ?, last_seen_at = ?,
+		expires_at = ? WHERE id = ? AND mfa_pending = ?`, newTokenHash, false, q.t(at), q.t(at), q.t(expiresAt), id, true)
 	if err != nil {
 		return err
 	}
