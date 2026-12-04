@@ -158,6 +158,21 @@ func (s *Store) SetUserStatus(ctx context.Context, id, status string) error {
 	})
 }
 
+func (s *Store) SetUserRole(ctx context.Context, id, role string) error {
+	if !ValidID(id) {
+		return store.ErrNotFound
+	}
+	q := s.conn(ctx)
+	n, err := q.execN(`UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, role, q.t(Now()), id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) ChangePassword(ctx context.Context, userID, keepSessionID string, opaqueRecord, kdfParams, wrappedVaultKey, wrappedPrivateKey []byte) error {
 	return s.tx(ctx, "", func(q q) error {
 		var n int64

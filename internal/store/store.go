@@ -205,9 +205,9 @@ type Store interface {
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, hash []byte) (*Session, error)
 	TouchSession(ctx context.Context, id string, lastSeen time.Time) error
-	// PromoteSession replaces the token of an MFA-pending session and marks
-	// it fully authenticated.
-	PromoteSession(ctx context.Context, id string, newTokenHash []byte, at time.Time) error
+	// PromoteSession replaces the token of an MFA-pending session, marks it
+	// fully authenticated and extends it to expiresAt.
+	PromoteSession(ctx context.Context, id string, newTokenHash []byte, at, expiresAt time.Time) error
 	MarkSessionAuthenticated(ctx context.Context, id string, at time.Time) error
 	ListSessions(ctx context.Context, userID string) ([]Session, error)
 	DeleteSession(ctx context.Context, userID, id string) error
