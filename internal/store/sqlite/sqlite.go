@@ -48,6 +48,9 @@ func OpenDB(path string) (*sql.DB, error) {
 	v.Add("_pragma", "journal_mode(WAL)")
 	v.Add("_pragma", "busy_timeout(10000)")
 	v.Add("_pragma", "synchronous(NORMAL)")
+	// Temporary tables and indices stay in memory, so nothing is written
+	// outside the data directory (the container root is read-only).
+	v.Add("_pragma", "temp_store(MEMORY)")
 	// Immediate transactions take the write lock up front, so concurrent
 	// writers wait on the busy timeout instead of failing mid-transaction.
 	v.Add("_txlock", "immediate")
