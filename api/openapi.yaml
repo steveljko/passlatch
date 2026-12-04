@@ -1,0 +1,1326 @@
+openapi: 3.1.0
+info:
+  title: passlatch server API
+  version: 0.1.0
+  summary: Zero-knowledge password manager backend.
+  description: |
+    The server stores opaque ciphertext and wrapped keys exactly as the client
+    sends them and returns them unchanged. It never receives a master
+    password, Secret Key, vault key, item key or plaintext vault content.
+
+    **Encoding.** Bodies are JSON (`Content-Type: application/json` is
+    required on every request with a body; unknown fields are rejected).
+    Binary values are standard base64 strings with padding. Times are
+    RFC 3339 in UTC.
+
+    **Sessions.** Sign-in sets the `__Host-passlatch_session` cookie
+    (`HttpOnly`, `Secure`, `SameSite=Strict`). Every request that is not
+    `GET` or `HEAD` on an authenticated route must also send the session's
+    CSRF token in the `X-Passlatch-CSRF` header. The token is returned by
+    login, by `GET /session` and by the WebAuthn login.
+
+    **OPAQUE (RFC 9807).** OPRF and AKE on ristretto255 with SHA-512 (KDF,
+    MAC and hash), empty context. The client identity is the normalised
+    (trimmed, lower-case) email; the server identity is not set (the server
+    public key is used). Argon2id parameters for the KSF are the client's
+    choice and never reach the server.
+
+    **Setup state.** Until setup completes every `/api/v1` route except the
+    `setup` routes answers `423 Locked`. After setup, `POST /setup/start` and
+    `POST /setup` answer `404`.
+
+    **Health.** Outside this base path, `GET /healthz` answers 200 while the
+    process is up and `GET /readyz` answers 200 once the database is
+    reachable and migrated (503 otherwise). Neither needs setup or a session.
+
+    **Errors.** Every error has the body `{"error": {"code", "message"}}`.
+    Version conflicts add `currentVersion`. Rate-limited responses (`429`)
+    carry `Retry-After`.
+  license:
+    name: Proprietary
+servers:
+  - url: /api/v1
+tags:
+  - name: info
+  - name: setup
+  - name: auth
+  - name: sessions
+  - name: account
+  - name: webauthn
+  - name: items
+  - name: sharing
+    description: Multi-user mode only. Returns 404 in single-user mode.
+  - name: admin
+    description: Multi-user mode only, admins only. Returns 404 in single-user mode.
+
+security:
+  - session: []
+
+paths:
+  /server-info:
+    get:
+      tags: [info]
+      summary: Mode, sign-up policy, version and features
+      security: []
+      responses:
+        "200":
+          description: Server information
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerInfo" }
+        "423": { $ref: "#/components/responses/SetupRequired" }
+
+  /setup/status:
+    get:
+      tags: [setup]
+      summary: Whether the server still needs setup
+      security: []
+      responses:
+        "200":
+          description: Setup state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [needsSetup]
+                properties:
+                  needsSetup: { type: boolean }
+                  modeFixed:
+                    type: string
+                    description: Mode forced by PASSLATCH_MODE, empty when the wizard may choose. Only while setup is pending.
+                  publicUrlFixed:
+                    type: boolean
+                    description: True when PASSLATCH_PUBLIC_URL is set. Only while setup is pending.
+
+  /setup/start:
+    post:
+      tags: [setup]
+      summary: Start OPAQUE registration of the first account
+      description: Requires the one-time setup token printed in the server log.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setupToken, email, registrationRequest]
+              properties:
+                setupToken: { type: string }
+                email: { type: string, format: email }
+                registrationRequest: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200": { $ref: "#/components/responses/RegistrationStarted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /setup:
+    post:
+      tags: [setup]
+      summary: Finish setup and create the first account
+      description: |
+        Locks in the mode and stores the first account (the admin in multi
+        user mode). The setup token is destroyed and the setup routes answer
+        404 forever after. The account must then sign in normally.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/KeyMaterial"
+                - type: object
+                  required: [setupToken, registrationId, registrationRecord]
+                  properties:
+                    setupToken: { type: string }
+                    registrationId: { type: string }
+                    registrationRecord: { $ref: "#/components/schemas/Bytes" }
+                    mode: { type: string, enum: [single, multi], description: Required unless PASSLATCH_MODE is set. }
+                    publicUrl: { type: string, format: uri, description: Required unless PASSLATCH_PUBLIC_URL is set. https, or http for localhost. }
+                    signupPolicy: { type: string, enum: [open, invite, closed], default: invite, description: Multi user only. }
+      responses:
+        "201":
+          description: Setup complete
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  mode: { type: string }
+                  signupPolicy: { type: string }
+                  completedAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/register/start:
+    post:
+      tags: [auth]
+      summary: Start OPAQUE sign-up (or accept an invite)
+      description: |
+        Multi user mode only, subject to the sign-up policy. With the invite
+        policy, `inviteToken` is required and must be for this email. The
+        answer is the same whether or not the email is already registered.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, registrationRequest]
+              properties:
+                email: { type: string, format: email }
+                registrationRequest: { $ref: "#/components/schemas/Bytes" }
+                inviteToken: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/RegistrationStarted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403":
+          description: "`signup_closed` or `invite_invalid`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/register/finish:
+    post:
+      tags: [auth]
+      summary: Finish OPAQUE sign-up
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/KeyMaterial"
+                - type: object
+                  required: [registrationId, registrationRecord]
+                  properties:
+                    registrationId: { type: string }
+                    registrationRecord: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "201":
+          description: Account created; sign in next
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`registration_failed` (for example, the email is taken)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/login/start:
+    post:
+      tags: [auth]
+      summary: OPAQUE login, first message
+      description: Unknown and disabled accounts get a KE2 from a fake record, indistinguishable from a real one.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, ke1]
+              properties:
+                email: { type: string, format: email }
+                ke1: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200":
+          description: KE2
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loginId, ke2]
+                properties:
+                  loginId: { type: string }
+                  ke2: { $ref: "#/components/schemas/Bytes" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/login/finish:
+    post:
+      tags: [auth]
+      summary: OPAQUE login, final message
+      description: |
+        On success sets the session cookie. If the account has passkeys the
+        session is MFA-pending: `mfaRequired` is true, `keys` is omitted and
+        only the WebAuthn login routes, `GET /session` and logout work until
+        the second factor completes. Sent from an already signed-in session
+        of the same user, it refreshes that session's authentication time
+        instead (used before sensitive operations).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginId, ke3]
+              properties:
+                loginId: { type: string }
+                ke3: { $ref: "#/components/schemas/Bytes" }
+                deviceId: { type: string, format: uuid, description: The device ID from an earlier login on this device. }
+                deviceName: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401":
+          description: "`login_failed`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Sign out this session
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /session:
+    get:
+      tags: [sessions]
+      summary: The current session and its CSRF token
+      description: Works for MFA-pending sessions. Never includes keys.
+      responses:
+        "200":
+          description: Session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /sessions:
+    get:
+      tags: [sessions]
+      summary: List my sessions
+      responses:
+        "200":
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items: { $ref: "#/components/schemas/SessionSummary" }
+
+  /sessions/{id}:
+    delete:
+      tags: [sessions]
+      summary: Revoke one session
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /sessions/revoke-others:
+    post:
+      tags: [sessions]
+      summary: Revoke every session except this one
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "200":
+          description: Count revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked: { type: integer }
+
+  /devices:
+    get:
+      tags: [sessions]
+      summary: List my devices
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: "#/components/schemas/Device" }
+
+  /devices/{id}:
+    delete:
+      tags: [sessions]
+      summary: Forget a device and sign out its sessions
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /account:
+    get:
+      tags: [account]
+      summary: My account
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  mfaEnabled: { type: boolean }
+                  updatedAt: { type: string, format: date-time }
+    delete:
+      tags: [account]
+      summary: Delete my account and everything I own
+      description: |
+        Requires a fresh OPAQUE login (within PASSLATCH_FRESH_AUTH_WINDOW,
+        default 5 minutes). Refused with `single_user` on single-user servers
+        and with `last_admin` for the only admin of a multi-user server.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Deleted }
+        "401":
+          description: "`reauth_required`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /account/keys:
+    get:
+      tags: [account]
+      summary: My KDF parameters and wrapped keys
+      description: For unlocking after a page reload. Everything here is ciphertext or public.
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KeyMaterial" }
+
+  /account/audit:
+    get:
+      tags: [account]
+      summary: Audit events where I am the actor or the target
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Before" }]
+      responses:
+        "200": { $ref: "#/components/responses/AuditEvents" }
+
+  /account/password/start:
+    post:
+      tags: [account]
+      summary: Start changing the master password (new OPAQUE registration)
+      description: Requires a fresh login.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registrationRequest]
+              properties:
+                registrationRequest: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200": { $ref: "#/components/responses/RegistrationStarted" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /account/password/finish:
+    post:
+      tags: [account]
+      summary: Finish changing the master password
+      description: |
+        Stores the new OPAQUE record and the re-wrapped vault key in one
+        transaction and signs out every other session. `publicKey` cannot
+        change; `wrappedPrivateKey` is optional.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registrationId, registrationRecord, kdfParams, wrappedVaultKey]
+              properties:
+                registrationId: { type: string }
+                registrationRecord: { $ref: "#/components/schemas/Bytes" }
+                kdfParams: { $ref: "#/components/schemas/KDFParams" }
+                wrappedVaultKey: { $ref: "#/components/schemas/Bytes" }
+                wrappedPrivateKey: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /webauthn/register/options:
+    post:
+      tags: [webauthn]
+      summary: Options for registering a passkey
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Ceremony" }
+        "503":
+          description: "`webauthn_unavailable`: no public URL configured"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /webauthn/register/finish:
+    post:
+      tags: [webauthn]
+      summary: Register a passkey
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ceremonyId, credential]
+              properties:
+                ceremonyId: { type: string }
+                name: { type: string, maxLength: 64 }
+                credential:
+                  type: object
+                  description: The PublicKeyCredential from navigator.credentials.create(), JSON-encoded (toJSON()).
+                prfWrappedKey:
+                  $ref: "#/components/schemas/Bytes"
+                  description: Optional. The vault key wrapped by the client with this passkey's PRF output, for passkey unlock.
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Passkey" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /webauthn/login/options:
+    post:
+      tags: [webauthn]
+      summary: Options for a passkey assertion
+      description: Second factor for an MFA-pending session, or passkey unlock of a signed-in session.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Ceremony" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /webauthn/login/finish:
+    post:
+      tags: [webauthn]
+      summary: Verify a passkey assertion
+      description: |
+        For an MFA-pending session this completes sign-in: the session token
+        is replaced (a new cookie is set) and the keys are returned. For a
+        signed-in session it records a fresh authentication and returns the
+        keys and the credential's `prfWrappedKey`.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ceremonyId, credential]
+              properties:
+                ceremonyId: { type: string }
+                credential: { type: object, description: The PublicKeyCredential from navigator.credentials.get(), JSON-encoded. }
+      responses:
+        "200":
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+                  credentialId: { type: string, format: uuid }
+                  prfWrappedKey: { $ref: "#/components/schemas/Bytes" }
+        "401":
+          description: "`mfa_failed`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /webauthn/credentials:
+    get:
+      tags: [webauthn]
+      summary: List my passkeys
+      responses:
+        "200":
+          description: Passkeys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  credentials:
+                    type: array
+                    items: { $ref: "#/components/schemas/Passkey" }
+
+  /webauthn/credentials/{id}:
+    delete:
+      tags: [webauthn]
+      summary: Remove a passkey
+      description: Requires a fresh login.
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /items:
+    get:
+      tags: [items]
+      summary: Sync items
+      description: |
+        Without `since`, returns every live item I can see. With `since`,
+        returns items changed (or soft-deleted, with `deletedAt` set and an
+        empty ciphertext) after that cursor, plus `removed`: items I lost
+        access to. Store the returned `cursor` for the next call. `reset`
+        means the cursor was too old (deleted items were purged) or unknown;
+        `items` is then a full list and local state should be replaced.
+      parameters:
+        - name: since
+          in: query
+          schema: { type: string, pattern: "^[0-9]+$" }
+      responses:
+        "200":
+          description: Changes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncResult" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [items]
+      summary: Create an item
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewItem" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422":
+          description: "`limit_reached`: per-user item limit"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /items/batch:
+    post:
+      tags: [items]
+      summary: Create many items in one transaction (import)
+      description: All or nothing. At most PASSLATCH_MAX_BATCH_ITEMS (default 500) items.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items: { $ref: "#/components/schemas/NewItem" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /items/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [items]
+      summary: Get one item
+      responses:
+        "200":
+          description: Item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [items]
+      summary: Update an item
+      description: |
+        `version` must be the version the edit was based on. If the item has
+        changed since, the answer is 409 with `currentVersion`; fetch it,
+        merge and retry. Owners and editors may update.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, ciphertext, nonce]
+              properties:
+                version: { type: integer, minimum: 1 }
+                ciphertext: { $ref: "#/components/schemas/Bytes" }
+                nonce: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/VersionConflict" }
+        "413": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [items]
+      summary: Soft-delete an item (owner only)
+      description: The blob is dropped at once; the deletion syncs to other devices and the row is purged after PASSLATCH_DELETED_RETENTION.
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - name: version
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/VersionConflict" }
+
+  /users/lookup:
+    post:
+      tags: [sharing]
+      summary: Find a user's public key by email
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: string, format: uuid }
+                  email: { type: string }
+                  publicKey: { $ref: "#/components/schemas/Bytes" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /items/{id}/access:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [sharing]
+      summary: Who can access an item (owner only)
+      responses:
+        "200":
+          description: Access list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access:
+                    type: array
+                    items: { $ref: "#/components/schemas/Access" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [sharing]
+      summary: Share an item (owner only)
+      description: "`wrappedItemKey` is the item key wrapped for the recipient's public key by the client."
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Grant" }
+      responses:
+        "201": { description: Shared }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /items/{id}/access/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [sharing]
+      summary: Change a user's permission (owner only)
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permission]
+              properties:
+                permission: { type: string, enum: [edit, read] }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [sharing]
+      summary: Revoke access without rotating the key
+      description: |
+        The owner may revoke anyone else; any other user may remove their own
+        access. The user's devices see the item in `removed` on their next
+        sync. Rotate the item key afterwards if the user may have kept it.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Revoked }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /items/{id}/rotate:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [sharing]
+      summary: Rotate an item key (owner only)
+      description: |
+        In one transaction: replaces the blob (re-encrypted under the new
+        key) and the complete access list. `access` must include the owner;
+        users left out lose access.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, ciphertext, nonce, access]
+              properties:
+                version: { type: integer, minimum: 1 }
+                ciphertext: { $ref: "#/components/schemas/Bytes" }
+                nonce: { $ref: "#/components/schemas/Bytes" }
+                access:
+                  type: array
+                  items: { $ref: "#/components/schemas/Grant" }
+      responses:
+        "200":
+          description: Rotated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/VersionConflict" }
+
+  /admin/users:
+    get:
+      tags: [admin]
+      summary: List accounts
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/User"
+                        - type: object
+                          properties:
+                            mfaEnabled: { type: boolean }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/users/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    patch:
+      tags: [admin]
+      summary: Disable, enable, promote or demote an account
+      description: Disabling signs the user out. Admins cannot change their own account here.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [active, disabled] }
+                role: { type: string, enum: [admin, user] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [admin]
+      summary: Delete an account and its items
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/users/{id}/reset-mfa:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [admin]
+      summary: Remove a user's passkeys (lost authenticator)
+      description: Signs the user out. Their master password is still required to sign in; this grants no vault access.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Reset }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/invites:
+    get:
+      tags: [admin]
+      summary: List invites
+      responses:
+        "200":
+          description: Invites
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invites:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invite" }
+    post:
+      tags: [admin]
+      summary: Create an invite
+      description: The token is returned once and never stored; share it out of band.
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                expiresInHours: { type: integer, minimum: 1, maximum: 2160 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invite: { $ref: "#/components/schemas/Invite" }
+                  token: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/invites/{id}:
+    delete:
+      tags: [admin]
+      summary: Revoke an invite
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      responses:
+        "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/settings:
+    get:
+      tags: [admin]
+      summary: Server settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSettings" }
+    put:
+      tags: [admin]
+      summary: Change the sign-up policy
+      parameters: [{ $ref: "#/components/parameters/CSRF" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /admin/audit:
+    get:
+      tags: [admin]
+      summary: Audit log
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Before"
+        - name: userId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { $ref: "#/components/responses/AuditEvents" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-passlatch_session
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CSRF:
+      name: X-Passlatch-CSRF
+      in: header
+      required: true
+      description: The session's CSRF token.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    Before:
+      name: before
+      in: query
+      description: Return events strictly before this time (for paging).
+      schema: { type: string, format: date-time }
+
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    SetupRequired:
+      description: "`setup_required`: the server has not been set up"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: "`rate_limited`"
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    VersionConflict:
+      description: "`version_conflict`; `currentVersion` is the server's version"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RegistrationStarted:
+      description: OPAQUE registration response
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [registrationId, registrationResponse]
+            properties:
+              registrationId: { type: string, description: Valid for 3 minutes, single use. }
+              registrationResponse: { $ref: "#/components/schemas/Bytes" }
+    Ceremony:
+      description: WebAuthn options
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ceremonyId, options]
+            properties:
+              ceremonyId: { type: string, description: Valid for 3 minutes, single use. }
+              options:
+                type: object
+                description: "`{ publicKey: ... }` as accepted by navigator.credentials.create() / get() (binary fields base64url)."
+    AuditEvents:
+      description: Audit events, newest first
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              events:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEvent" }
+
+  schemas:
+    Bytes:
+      type: string
+      contentEncoding: base64
+      description: Standard base64 with padding.
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            currentVersion: { type: integer }
+
+    ServerInfo:
+      type: object
+      properties:
+        mode: { type: string, enum: [single, multi] }
+        signupPolicy: { type: string, enum: [open, invite, closed] }
+        version: { type: string }
+        minClientVersion: { type: string }
+        publicUrl: { type: string }
+        features:
+          type: object
+          properties:
+            sharing: { type: boolean }
+            admin: { type: boolean }
+            invites: { type: boolean }
+            signup: { type: boolean }
+            webauthn: { type: boolean }
+            passkeyUnlock: { type: boolean }
+            totp: { type: boolean }
+        limits:
+          type: object
+          properties:
+            maxItemSize: { type: integer }
+            maxItemsPerUser: { type: integer }
+            maxBatchItems: { type: integer }
+        opaque:
+          type: object
+          properties:
+            suite: { type: string, const: ristretto255-SHA512 }
+            serverPublicKey: { $ref: "#/components/schemas/Bytes" }
+            clientIdentity: { type: string, const: email }
+            serverIdentity: { type: string, const: none }
+
+    KDFParams:
+      type: object
+      required: [algorithm, memory, iterations, parallelism]
+      description: How the client derives its unlock key. Stored and returned; the server never runs it.
+      properties:
+        algorithm: { type: string, const: argon2id }
+        memory: { type: integer, minimum: 19456, maximum: 4194304, description: KiB }
+        iterations: { type: integer, minimum: 1, maximum: 100 }
+        parallelism: { type: integer, minimum: 1, maximum: 64 }
+        salt: { $ref: "#/components/schemas/Bytes" }
+
+    KeyMaterial:
+      type: object
+      required: [kdfParams, wrappedVaultKey, publicKey, wrappedPrivateKey]
+      properties:
+        kdfParams: { $ref: "#/components/schemas/KDFParams" }
+        wrappedVaultKey: { $ref: "#/components/schemas/Bytes" }
+        publicKey: { $ref: "#/components/schemas/Bytes" }
+        wrappedPrivateKey: { $ref: "#/components/schemas/Bytes" }
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { type: string, enum: [admin, user] }
+        status: { type: string, enum: [active, disabled] }
+        createdAt: { type: string, format: date-time }
+
+    Session:
+      type: object
+      required: [user, sessionId, deviceId, csrfToken, expiresAt, mfaRequired]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        sessionId: { type: string, format: uuid }
+        deviceId: { type: string, format: uuid }
+        csrfToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+        authenticatedAt: { type: string, format: date-time }
+        mfaRequired: { type: boolean }
+        keys: { $ref: "#/components/schemas/KeyMaterial" }
+
+    SessionSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        deviceId: { type: string, format: uuid }
+        deviceName: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        authenticatedAt: { type: string, format: date-time }
+        mfaPending: { type: boolean }
+        ip: { type: string }
+        userAgent: { type: string }
+        current: { type: boolean }
+
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        current: { type: boolean }
+
+    Passkey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        transports: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        prfUnlock: { type: boolean }
+
+    NewItem:
+      type: object
+      required: [ciphertext, nonce, wrappedItemKey]
+      properties:
+        id: { type: string, format: uuid, description: Optional client-chosen UUID (for offline creation). }
+        ciphertext:
+          $ref: "#/components/schemas/Bytes"
+          description: Everything about the item (name, username, URL, notes, folder, tags) lives in here.
+        nonce: { $ref: "#/components/schemas/Bytes" }
+        wrappedItemKey: { $ref: "#/components/schemas/Bytes" }
+
+    Item:
+      type: object
+      required: [id, ownerId, version, ciphertext, nonce, size, wrappedItemKey, permission, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        ownerId: { type: string, format: uuid }
+        version: { type: integer }
+        ciphertext: { $ref: "#/components/schemas/Bytes" }
+        nonce: { $ref: "#/components/schemas/Bytes" }
+        size: { type: integer }
+        wrappedItemKey:
+          $ref: "#/components/schemas/Bytes"
+          description: The item key wrapped for the caller (by their vault key, or their public key for shared items).
+        permission: { type: string, enum: [owner, edit, read] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: string, format: date-time }
+
+    SyncResult:
+      type: object
+      required: [items, removed, cursor, reset]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+        removed: { type: array, items: { type: string, format: uuid } }
+        cursor: { type: string }
+        reset: { type: boolean }
+
+    Grant:
+      type: object
+      required: [userId, wrappedItemKey, permission]
+      properties:
+        userId: { type: string, format: uuid }
+        wrappedItemKey: { $ref: "#/components/schemas/Bytes" }
+        permission: { type: string, enum: [owner, edit, read], description: "`owner` only for the owner's own entry in a rotation." }
+
+    Access:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string }
+        permission: { type: string, enum: [owner, edit, read] }
+        wrappedItemKey: { $ref: "#/components/schemas/Bytes" }
+        grantedBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+
+    Invite:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        usedAt: { type: string, format: date-time }
+
+    AdminSettings:
+      type: object
+      required: [signupPolicy]
+      properties:
+        signupPolicy: { type: string, enum: [open, invite, closed] }
+
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        action: { type: string }
+        at: { type: string, format: date-time }
+        userId: { type: string, format: uuid }
+        targetUserId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        ip: { type: string }
