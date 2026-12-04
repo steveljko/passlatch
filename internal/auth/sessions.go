@@ -99,10 +99,11 @@ func (s *Sessions) Create(ctx context.Context, userID, deviceID string, mfaPendi
 func (s *Sessions) Promote(ctx context.Context, x *store.Session) (string, error) {
 	token, hash := NewToken()
 	now := s.now()
-	if err := s.store.PromoteSession(ctx, x.ID, hash, now); err != nil {
+	exp := x.CreatedAt.Add(s.MaxLifetime)
+	if err := s.store.PromoteSession(ctx, x.ID, hash, now, exp); err != nil {
 		return "", err
 	}
-	x.TokenHash, x.MFAPending, x.AuthenticatedAt, x.LastSeenAt = hash, false, now, now
+	x.TokenHash, x.MFAPending, x.AuthenticatedAt, x.LastSeenAt, x.ExpiresAt = hash, false, now, now, exp
 	return token, nil
 }
 

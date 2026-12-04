@@ -228,8 +228,8 @@ func testSessionsDevices(t *testing.T, s store.Store) {
 	pending := &store.Session{UserID: u.ID, TokenHash: []byte("p1"), DeviceID: d.ID, MFAPending: true,
 		AuthenticatedAt: now, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}
 	must(t, s.CreateSession(ctx, pending))
-	must(t, s.PromoteSession(ctx, pending.ID, []byte("p2"), now))
-	wantErr(t, s.PromoteSession(ctx, pending.ID, []byte("p3"), now), store.ErrNotFound)
+	must(t, s.PromoteSession(ctx, pending.ID, []byte("p2"), now, now.Add(time.Hour)))
+	wantErr(t, s.PromoteSession(ctx, pending.ID, []byte("p3"), now, now.Add(time.Hour)), store.ErrNotFound)
 	_, err = s.GetSessionByTokenHash(ctx, []byte("p1"))
 	wantErr(t, err, store.ErrNotFound)
 	got, err = s.GetSessionByTokenHash(ctx, []byte("p2"))

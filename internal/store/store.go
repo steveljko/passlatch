@@ -188,6 +188,7 @@ type Store interface {
 	GetUserByEmail(ctx context.Context, email string) (*User, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	SetUserStatus(ctx context.Context, id, status string) error
+	SetUserRole(ctx context.Context, id, role string) error
 	// ChangePassword replaces the OPAQUE record and wrapped keys and signs
 	// out every other session of the user.
 	ChangePassword(ctx context.Context, userID, keepSessionID string, opaqueRecord, kdfParams, wrappedVaultKey, wrappedPrivateKey []byte) error

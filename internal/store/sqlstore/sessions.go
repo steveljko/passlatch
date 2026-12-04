@@ -33,6 +33,9 @@ func (s *Store) UpsertDevice(ctx context.Context, d *store.Device) (bool, error)
 		}
 		// Unknown or foreign device IDs always get a fresh server-side ID.
 		d.ID = NewID()
+		if d.Name == "" {
+			d.Name = "Unknown device"
+		}
 		d.CreatedAt, d.LastSeenAt = now, now
 		created = true
 		_, err := q.exec(`INSERT INTO devices (id, user_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`,
