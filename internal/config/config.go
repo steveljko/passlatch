@@ -71,6 +71,11 @@ type Config struct {
 	MaxBodyBytes     int64
 	DeletedRetention time.Duration
 	InviteTTL        time.Duration
+
+	// Rate limiting of sign-in, sign-up, setup and invite endpoints, per
+	// client IP and per account: a burst, refilled one request per interval.
+	RateLimitBurst    int
+	RateLimitInterval time.Duration
 }
 
 // Lookup returns the value of an environment variable.
@@ -150,6 +155,8 @@ func LoadFrom(lookup Lookup) (*Config, error) {
 	c.MaxItemsPerUser = l.integer("MAX_ITEMS_PER_USER", 10000)
 	c.MaxBatchItems = l.integer("MAX_BATCH_ITEMS", 500)
 	c.MaxBodyBytes = int64(l.integer("MAX_BODY_BYTES", 1<<20))
+	c.RateLimitBurst = l.integer("RATE_LIMIT_BURST", 30)
+	c.RateLimitInterval = l.duration("RATE_LIMIT_INTERVAL", 2*time.Second)
 
 	c.validate(l)
 	if len(l.errs) > 0 {
@@ -209,6 +216,12 @@ func (c *Config) validate(l *loader) {
 	}
 	if c.DeletedRetention < time.Hour {
 		l.fail("DELETED_RETENTION", "must be at least 1h")
+	}
+	if c.RateLimitBurst < 1 {
+		l.fail("RATE_LIMIT_BURST", "must be positive")
+	}
+	if c.RateLimitInterval <= 0 {
+		l.fail("RATE_LIMIT_INTERVAL", "must be positive")
 	}
 	if c.InviteTTL < time.Minute {
 		l.fail("INVITE_TTL", "must be at least 1m")
