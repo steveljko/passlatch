@@ -4,6 +4,7 @@
 // plaintext may reach the network or IndexedDB.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { createHmac } from 'node:crypto';
 
 const MODE = (process.env.E2E_MODE ?? 'multi') as 'single' | 'multi';
 const OWNER = { email: 'owner@example.test', password: 'purple elephant juggling quietly 42' };
@@ -77,6 +78,7 @@ const isSpecifiedAccent = (summary = '') => /ff6a1a/i.test(summary);
 
 async function axe(page: Page, what: string) {
   await page.mouse.move(0, 0); // no hover states
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))); // no half-finished transitions
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const bad = r.violations
     .filter((v) => v.impact === 'critical' || v.impact === 'serious')
@@ -259,6 +261,69 @@ test('sharing with an invited user', async ({ browser }) => {
   expect(await storedPlaintext(friend.page)).toEqual([]);
   expect(friend.errors).toEqual([]);
   await ctx.close();
+});
+
+/** RFC 6238 code for a base32 secret, `offset` steps from now. */
+function totpCode(secret: string, offset = 0): string {
+  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of secret) bits += alpha.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offset));
+  const mac = createHmac('sha1', key).update(msg).digest();
+  const off = mac[mac.length - 1]! & 0x0f;
+  return String((mac.readUInt32BE(off) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+async function openSecurity(page: Page) {
+  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('menuitem', { name: /Settings/ }).click();
+  await page.getByText('Security', { exact: true }).first().click();
+}
+
+test('an authenticator app becomes a second sign-in step', async () => {
+  const page = owner.page;
+  await openSecurity(page);
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible();
+  await axe(page, 'authenticator setup');
+  const secret = (await page.getByLabel('Setup key', { exact: true }).innerText()).replace(/\s/g, '');
+  expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+  await page.locator('#totp-code').fill('000000' === totpCode(secret) ? '111111' : '000000');
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.locator('#totp-error')).toContainText('isn’t right');
+  await page.locator('#totp-code').fill(totpCode(secret));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText('Authenticator app turned on').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove' })).toBeVisible();
+  await page.getByText('Back to vault').click();
+
+  // Signing in now asks for a code after the master password.
+  await signOut(page, OWNER.email);
+  await page.locator('input[type=password]').fill(OWNER.password);
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page.getByLabel('Authentication code')).toBeVisible({ timeout: 60_000 });
+  await axe(page, 'sign in with an authenticator code');
+  await page.getByLabel('Authentication code').fill('12345');
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByRole('alert')).toContainText('six-digit');
+  // The setup code is used up; the next one works.
+  const next = totpCode(secret, 1);
+  await page.getByLabel('Authentication code').fill(`${next.slice(0, 3)} ${next.slice(3)}`);
+  await page.getByRole('button', { name: 'Verify' }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+
+  // Remove it again; sign-in goes back to the master password alone.
+  await openSecurity(page);
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('Authenticator app removed').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Set up' })).toBeVisible();
+  await page.getByText('Back to vault').click();
 });
 
 test('no CSP, Trusted Types or script errors anywhere', async () => {
