@@ -8,7 +8,7 @@ IMAGE     ?= localhost/passlatch
 PLATFORMS ?= linux/amd64,linux/arm64
 LDFLAGS   := -s -w -X main.version=$(VERSION)
 
-.PHONY: run test test-postgres lint vuln build image image-multiarch compose-sqlite compose-postgres compose-down clean
+.PHONY: web run test test-postgres lint vuln build image image-multiarch compose-sqlite compose-postgres compose-down clean
 
 run: ## run the server locally with a ./data directory and text logs
 	PASSLATCH_DATA_DIR=./data PASSLATCH_LOG_FORMAT=text PASSLATCH_PUBLIC_URL=http://localhost:8080 \
@@ -31,7 +31,12 @@ lint: ## golangci-lint (with gosec) and govulncheck
 vuln:
 	govulncheck ./...
 
-build: ## static binary in bin/
+web: ## build the front end and copy it in for embedding
+	cd web && npm ci --no-audit --no-fund && npm run build
+	find internal/web/dist -mindepth 1 ! -name .gitkeep -delete
+	cp -R web/dist/. internal/web/dist/
+
+build: web ## static binary in bin/ with the front end embedded
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/passlatch ./cmd/passlatch
 
 image: ## container image for the local architecture
