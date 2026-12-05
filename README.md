@@ -146,6 +146,40 @@ first if you set it. Back up the data volume before, as for any upgrade.
 policy, server version, minimum supported client version and enabled
 features.
 
+## Browser extension
+
+A Chrome and Firefox extension puts your vault in the toolbar: search, copy
+usernames, passwords and one-time codes, and open sites. Items for the site
+in the current tab are listed first. It works with single- and multi-user
+servers alike and needs nothing switched on at the server.
+
+```sh
+cd web && npm ci && npm run build:extension
+```
+
+This writes `web/dist-extension/chrome/` and `web/dist-extension/firefox/`,
+plus a zip of each.
+
+- **Chrome:** open `chrome://extensions`, turn on Developer mode, choose
+  *Load unpacked* and pick the `chrome` folder.
+- **Firefox:** for a try-out, `about:debugging` → *This Firefox* → *Load
+  Temporary Add-on* and pick `firefox/manifest.json`; it is removed when
+  Firefox restarts. To keep it, sign the zip as an unlisted add-on with your
+  own account on addons.mozilla.org (free, automatic review) and install
+  the signed `.xpi`.
+
+Then open the extension, choose *Set up*, enter your server's address (for
+example `http://192.168.1.20:8080`) and allow the extension to talk to it.
+Sign in with your email and master password; a browser used for the first
+time also needs the Secret Key, which it then keeps encrypted. If you use
+an authenticator app, it asks for a code. Passkeys cannot be used in the
+extension (they belong to your server's own page): add an authenticator app
+under *Settings → Security* if passkeys are your only second factor.
+
+The vault locks after 15 minutes without using the extension (configurable,
+1 minute to 4 hours) and whenever the computer's screen locks. A copied
+password is cleared after 30 seconds, even when the popup has closed.
+
 ## Configuration
 
 Environment variables, optionally also an `config.yaml` in the data
@@ -340,7 +374,14 @@ PASSLATCH_E2E_BIN=/tmp/passlatch npm run test:e2e   # E2E_MODE=single|multi
 # For Postgres also set PASSLATCH_DB_DRIVER=postgres and PASSLATCH_DATABASE_URL.
 ```
 
-They cover setup, sign-up, items, sign-in on a new device, locking and
+The browser extension has its own end-to-end test in an installed Chrome
+(it opens a window):
+
+```sh
+PASSLATCH_E2E_BIN=/tmp/passlatch npx playwright test -c playwright.extension.config.ts
+```
+
+The web tests cover setup, sign-up, items, sign-in on a new device, locking and
 sharing; check every page with axe; fail on any CSP or Trusted Types
 violation; and scan request bodies and IndexedDB for plaintext markers.
 

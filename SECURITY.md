@@ -47,6 +47,19 @@ or its backups does not reveal vault contents.**
 - *Someone claiming a fresh server.* Setup requires a one-time token from the
   logs or the data volume, and is closed for good once done.
 
+- *The browser extension.* It signs in with the same OPAQUE login, but gets
+  its session token in the response instead of a cookie and sends it as a
+  bearer token, so it needs no CSRF token. The server hands out a token only
+  to a request with an extension `Origin` (`chrome-extension://`,
+  `moz-extension://`); web pages cannot set that header, so script on the
+  server's own pages cannot obtain one. While unlocked, the token and the
+  vault keys are kept in the browser's session storage for the extension,
+  which is held in memory and never written to disk; locking removes the
+  keys. The extension has no access to web pages: it reads the current
+  tab's address only when its popup is opened, and talks only to the server
+  address it is given permission for. Its code ships inside the extension,
+  so a compromised server cannot change it, unlike the web app's.
+
 **What we do not protect against**
 
 - A compromised client device or browser (malware, a malicious extension),
