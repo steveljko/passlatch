@@ -27,8 +27,12 @@
       app.screen = 'signup';
       return;
     }
-    email = (await app.rememberedEmail()) ?? '';
-    if (email) await toNext();
+    // Don't overwrite what someone typed while this was loading.
+    const remembered = await app.rememberedEmail();
+    if (remembered && !email && step === 'email') {
+      email = remembered;
+      await toNext();
+    }
   });
 
   async function toNext() {
