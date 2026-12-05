@@ -31,6 +31,19 @@ or its backups does not reveal vault contents.**
   `item_access` (when the server connects as a non-superuser role).
 - *Hostile front-end injection.* Strict CSP with Trusted Types,
   `frame-ancestors 'none'`, COOP/CORP, no CORS unless configured.
+- *A server that swaps public keys to read what is shared.* Sharing
+  encrypts an item key to the recipient's public key, which the server
+  hands out. Each key is pinned in the sharer's encrypted vault the first
+  time it is used (by email, the address the sharer typed, never one the
+  server returns), and any later change stops sharing and key rotation
+  until the new key is accepted. Two people can verify each other once by
+  comparing a safety number (8 groups of 5 digits, about 133 bits, the
+  same on both sides) in person or on a call; a key verified this way
+  cannot be swapped unnoticed. A key used only on trust is protected from
+  later swaps but not from one at the very first share.
+- *Someone keeping access after removal.* Removing a person re-encrypts the
+  item under a new key for everyone who keeps access. What they already
+  saw they may have kept, so change the password itself too.
 - *Someone claiming a fresh server.* Setup requires a one-time token from the
   logs or the data volume, and is closed for good once done.
 
