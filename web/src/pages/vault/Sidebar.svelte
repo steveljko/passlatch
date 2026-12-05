@@ -286,7 +286,7 @@
   .empty {
     padding: 4px 10px;
     font-size: 12px;
-    color: var(--faint);
+    color: var(--muted);
   }
   .new-folder {
     height: 30px;
