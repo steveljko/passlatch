@@ -124,11 +124,25 @@ test('first-run setup creates the owner account', async ({ browser }) => {
   const page = owner.page;
   await page.goto('/');
   await axe(page, 'setup');
-  await page.locator('#token').fill('e2e-setup-token-0123456789abcdef');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('radio').nth(MODE === 'single' ? 0 : 1).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
+  const throughWizard = async (token: string) => {
+    await page.locator('#token').fill(token);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio').nth(MODE === 'single' ? 0 : 1).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+  };
+
+  // A wrong token comes back to step 1 with the reason shown.
+  await throughWizard('e2e-setup-token-WRONG-0123456789');
+  await page.locator('#ca-email').fill(OWNER.email);
+  await page.locator('#ca-pw').fill(OWNER.password);
+  await page.locator('#ca-pw2').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/setup token was not accepted/, { timeout: 30_000 });
+  await expect(page.locator('.toast')).toHaveText(/setup token was not accepted/);
+  await expect(page.locator('#token')).toHaveAttribute('aria-invalid', 'true');
+
+  await throughWizard('e2e-setup-token-0123456789abcdef');
   ownerSecretKey = await createAccount(page, OWNER);
   await expect(page.getByText(/vault is empty/i)).toBeVisible({ timeout: 60_000 });
   await axe(page, 'empty vault');

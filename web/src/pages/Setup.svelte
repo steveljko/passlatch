@@ -6,6 +6,7 @@
   import CreateAccount from '../lib/ui/CreateAccount.svelte';
   import Icon from '../lib/ui/Icon.svelte';
   import Splash from '../lib/ui/Splash.svelte';
+  import { toast } from '../lib/ui/toasts.svelte';
 
   let step = $state(1);
   let token = $state('');
@@ -46,8 +47,17 @@
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) {
+        // Back to the token step, with the reason shown there.
+        const msg = 'The setup token was not accepted. Check it and try again.';
         step = 1;
-        throw new Error('The setup token was not accepted. Check it and try again.', { cause: err });
+        error = msg;
+        toast.show(msg, 6000);
+        throw new Error(msg, { cause: err });
+      }
+      if (err instanceof ApiError && err.status === 429) {
+        const msg = 'Too many wrong setup tokens. Wait a minute and try again.';
+        toast.show(msg, 6000);
+        throw new Error(msg, { cause: err });
       }
       throw err;
     }
@@ -62,7 +72,7 @@
     <form class="card" onsubmit={next} novalidate>
       {#if step === 1}
         <label class="label" for="token">Setup token</label>
-        <input id="token" class="input mono" bind:value={token} autocomplete="off" spellcheck="false" />
+        <input id="token" class="input mono" bind:value={token} autocomplete="off" spellcheck="false" aria-invalid={!!error} aria-describedby={error ? 'setup-error' : undefined} />
         <p class="muted small">
           It was printed in the server log when it first started (look for <span class="mono">setup_token</span>) and saved to
           <span class="mono">/data/setup-token</span>. Only someone with access to the server can claim it.
@@ -94,7 +104,7 @@
           </div>
         {/if}
       {/if}
-      {#if error}<p class="error-text" role="alert">{error}</p>{/if}
+      {#if error}<p id="setup-error" class="error-text" role="alert">{error}</p>{/if}
       <div class="nav">
         {#if step > 1}<button type="button" class="btn btn-secondary" onclick={() => step--}>Back</button>{/if}
         <button class="btn btn-primary" type="submit">Continue</button>
