@@ -1,12 +1,16 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  let { title, lede, children, wordmark = false }: { title: string; lede?: string; children?: Snippet; wordmark?: boolean } = $props();
+  // pending: only the background, with "Opening…" if it takes a while, so
+  // a fast boot goes straight to the next screen without a flash.
+  let { title, lede, children, wordmark = false, pending = false }: { title: string; lede?: string; children?: Snippet; wordmark?: boolean; pending?: boolean } = $props();
 </script>
 
 <main class="splash">
   <div class="glow" aria-hidden="true"></div>
   <div class="col">
-    {#if wordmark}
+    {#if pending}
+      <p class="lede late" role="status">Opening…</p>
+    {:else if wordmark}
       <h1 class="wordmark">passlatch</h1>
       {#if title}<h2 class="sub">{title}</h2>{/if}
     {:else}
@@ -61,6 +65,15 @@
     color: var(--muted);
     font-size: 15px;
     max-width: 440px;
+  }
+  .late {
+    opacity: 0;
+    animation: appear 0.2s ease-out 0.8s forwards;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
   }
   .content {
     width: 100%;
