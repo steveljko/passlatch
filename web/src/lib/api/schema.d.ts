@@ -2072,6 +2072,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/icons/{host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Website icon for a host
+         * @description Fetched over HTTPS from public addresses only, at most 256 KiB,
+         *     PNG, ICO, GIF, JPEG or WebP (never SVG), cached for a day (misses
+         *     for an hour). Requests that are not cached are rate-limited per
+         *     user. Served with `Content-Security-Policy: default-src 'none';
+         *     sandbox` and `Cache-Control: private, max-age=86400`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A public DNS name such as `github.com` (IDNs in punycode). IP addresses and local names are refused. */
+                    host: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The icon. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/png": string;
+                        "image/x-icon": string;
+                        "image/gif": string;
+                        "image/jpeg": string;
+                        "image/webp": string;
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2101,6 +2155,8 @@ export interface components {
                 webauthn?: boolean;
                 passkeyUnlock?: boolean;
                 totp?: boolean;
+                /** @description The server offers website icons. */
+                icons?: boolean;
             };
             limits?: {
                 maxItemSize?: number;

@@ -52,6 +52,12 @@ tags:
     description: Multi-user mode only. Returns 404 in single-user mode.
   - name: admin
     description: Multi-user mode only, admins only. Returns 404 in single-user mode.
+  - name: icons
+    description: |
+      Website icons fetched by the server, so browsers never contact the
+      sites in a vault. The server learns the host names it is asked for.
+      Off with `PASSLATCH_ICONS=false` (then `features.icons` is false and
+      the route answers 404).
 
 security:
   - session: []
@@ -1013,6 +1019,36 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/AuditEvents" }
 
+  /icons/{host}:
+    get:
+      tags: [icons]
+      summary: Website icon for a host
+      description: |
+        Fetched over HTTPS from public addresses only, at most 256 KiB,
+        PNG, ICO, GIF, JPEG or WebP (never SVG), cached for a day (misses
+        for an hour). Requests that are not cached are rate-limited per
+        user. Served with `Content-Security-Policy: default-src 'none';
+        sandbox` and `Cache-Control: private, max-age=86400`.
+      parameters:
+        - name: host
+          in: path
+          required: true
+          description: A public DNS name such as `github.com` (IDNs in punycode). IP addresses and local names are refused.
+          schema: { type: string, maxLength: 253 }
+      responses:
+        "200":
+          description: The icon.
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/x-icon: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     session:
@@ -1137,6 +1173,7 @@ components:
             webauthn: { type: boolean }
             passkeyUnlock: { type: boolean }
             totp: { type: boolean }
+            icons: { type: boolean, description: The server offers website icons. }
         limits:
           type: object
           properties:

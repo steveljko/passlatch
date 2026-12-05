@@ -50,6 +50,7 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, _ *http.Request) {
 			"webauthn":      wa,
 			"passkeyUnlock": wa,
 			"totp":          false,
+			"icons":         s.icons != nil,
 		},
 		Limits: map[string]int{
 			"maxItemSize":     s.cfg.MaxItemSize,

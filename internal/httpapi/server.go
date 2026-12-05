@@ -17,6 +17,7 @@ import (
 	"github.com/steveljko/passlatch/internal/audit"
 	"github.com/steveljko/passlatch/internal/auth"
 	"github.com/steveljko/passlatch/internal/config"
+	"github.com/steveljko/passlatch/internal/icons"
 	"github.com/steveljko/passlatch/internal/setup"
 	"github.com/steveljko/passlatch/internal/store"
 )
@@ -36,6 +37,13 @@ type Deps struct {
 	Limiter  Limiter // nil means in-memory with the default policy
 	Web      http.Handler
 	Version  string
+	Icons    IconSource // nil disables the website icon proxy
+}
+
+// IconSource fetches website icons; *icons.Service in production.
+type IconSource interface {
+	Get(ctx context.Context, host string) (*icons.Icon, error)
+	Cached(host string) bool
 }
 
 type Server struct {
@@ -50,6 +58,9 @@ type Server struct {
 	web      http.Handler
 	version  string
 	state    *runtimeState
+	icons    IconSource
+	// iconFetches limits icon requests that reach the network, per user.
+	iconFetches Limiter
 
 	logins   *auth.Ephemeral[pendingLogin]
 	regs     *auth.Ephemeral[pendingRegistration]
@@ -71,7 +82,13 @@ func New(d Deps) *Server {
 	return &Server{
 		cfg: d.Config, store: d.Store, log: d.Log, setup: d.Setup, opaque: d.OPAQUE,
 		sessions: d.Sessions, audit: d.Audit, limiter: lim, web: d.Web, version: d.Version,
-		state:    &runtimeState{},
+		state: &runtimeState{},
+		icons: d.Icons,
+		iconFetches: NewMemoryLimiter(LimitPolicy{
+			Burst: 120, Per: 500 * time.Millisecond, FreeFailures: 1 << 30,
+			BaseLockout: time.Second, MaxLockout: time.Second,
+			ForgetAfter: time.Hour, MaxKeys: 100000, CleanEveryKeys: 1000,
+		}),
 		logins:   auth.NewEphemeral[pendingLogin](50000),
 		regs:     auth.NewEphemeral[pendingRegistration](10000),
 		ceremony: auth.NewEphemeral[pendingCeremony](50000),
@@ -273,6 +290,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "GET "+p+"admin/settings", s.authed(admin, s.handleAdminGetSettings), small)
 	s.route(mux, "PUT "+p+"admin/settings", s.authed(admin, s.handleAdminPutSettings), small)
 	s.route(mux, "GET "+p+"admin/audit", s.authed(admin, s.handleAdminAudit), small)
+
+	s.route(mux, "GET "+p+"icons/{host}", s.authed(authOpts{}, s.handleIcon), small)
 
 	s.route(mux, "/api/", func(w http.ResponseWriter, _ *http.Request) { errNotFound(w) }, small)
 	if s.web != nil {

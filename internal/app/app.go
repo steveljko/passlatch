@@ -13,6 +13,7 @@ import (
 	"github.com/steveljko/passlatch/internal/auth"
 	"github.com/steveljko/passlatch/internal/config"
 	"github.com/steveljko/passlatch/internal/httpapi"
+	"github.com/steveljko/passlatch/internal/icons"
 	"github.com/steveljko/passlatch/internal/setup"
 	"github.com/steveljko/passlatch/internal/store/postgres"
 	"github.com/steveljko/passlatch/internal/store/sqlite"
@@ -77,6 +78,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, version st
 		Audit:    audit.New(st, log),
 		Web:      webHandler,
 		Version:  version,
+		Icons:    iconSource(cfg),
 	})
 	if err := srv.LoadState(ctx); err != nil {
 		return fail(err)
@@ -85,4 +87,12 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, version st
 	log.Info("passlatch started", "version", version, "db_driver", cfg.DBDriver, "needs_setup", need,
 		"mode", cfg.Mode, "front_end", present)
 	return &App{Server: srv, Handler: srv.Handler(), Store: st, Setup: sm}, nil
+}
+
+// iconSource returns the website icon proxy, or nil when it is disabled.
+func iconSource(cfg *config.Config) httpapi.IconSource {
+	if !cfg.Icons {
+		return nil
+	}
+	return icons.New(icons.Options{})
 }
