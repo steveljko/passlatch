@@ -1,0 +1,16 @@
+html,
+body {
+  width: 360px;
+  height: 540px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+#app {
+  height: 100%;
+}
+/* The toast sits at the bottom of the small popup, clear of the content. */
+body .wrap[aria-live='polite'] {
+  top: auto;
+  bottom: 16px;
+}
