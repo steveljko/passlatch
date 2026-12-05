@@ -76,6 +76,11 @@ type Config struct {
 	// client IP and per account: a burst, refilled one request per interval.
 	RateLimitBurst    int
 	RateLimitInterval time.Duration
+
+	// Icons enables the website icon proxy. Browsers never contact the
+	// sites in a vault; the server fetches icons for the host names the
+	// front end asks for, so it learns those names.
+	Icons bool
 }
 
 // Lookup returns the value of an environment variable.
@@ -157,6 +162,7 @@ func LoadFrom(lookup Lookup) (*Config, error) {
 	c.MaxBodyBytes = int64(l.integer("MAX_BODY_BYTES", 1<<20))
 	c.RateLimitBurst = l.integer("RATE_LIMIT_BURST", 30)
 	c.RateLimitInterval = l.duration("RATE_LIMIT_INTERVAL", 2*time.Second)
+	c.Icons = l.boolean("ICONS", true)
 
 	c.validate(l)
 	if len(l.errs) > 0 {
@@ -351,6 +357,19 @@ func (l *loader) duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+func (l *loader) boolean(key string, def bool) bool {
+	switch strings.ToLower(l.raw(key)) {
+	case "":
+		return def
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	l.fail(key, "must be true or false")
+	return def
 }
 
 func (l *loader) integer(key string, def int) int {
