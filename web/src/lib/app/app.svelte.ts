@@ -15,6 +15,7 @@ import { changeMasterPassword, normalizeEmail, opaqueLogin, openWithVaultKey, un
 import { credentialJSON, creationOptions, localPrf, prfEnabled, prfOutput, requestOptions } from './webauthn';
 import { toBase64url } from '../crypto/bytes';
 import { startAutoLock, stopAutoLock } from './autolock';
+import { clearClipboardNow } from './clipboard';
 
 export type Screen = 'boot' | 'setup' | 'signin' | 'signup' | 'unlock' | 'vault' | 'unreachable';
 
@@ -268,6 +269,7 @@ class App {
     if (this.screen !== 'vault') return;
     stopAutoLock();
     keys.lock();
+    void clearClipboardNow();
     this.screen = 'unlock';
     if (broadcast) channel?.postMessage({ type: 'locked' });
   }
@@ -281,6 +283,7 @@ class App {
   async signedOutElsewhere(_fromServer = true): Promise<void> {
     stopAutoLock();
     keys.lock(true);
+    void clearClipboardNow();
     setCsrf(null);
     this.user = null;
     this.km = null;
