@@ -5,17 +5,18 @@ import { toast } from '../ui/toasts.svelte';
 
 let clearTimer: ReturnType<typeof setTimeout> | null = null;
 
-export async function copyText(value: string, what = 'Copied', secret = true): Promise<void> {
+/** Copies value and shows a toast; resolves to false if it could not. */
+export async function copyText(value: string, what = 'Copied', secret = true): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
   } catch {
     toast.show('Could not copy to the clipboard');
-    return;
+    return false;
   }
   const after = prefs.clipboardClear;
   if (!secret || after <= 0) {
     toast.show(what);
-    return;
+    return true;
   }
   toast.show(`${what} · clears in ${after < 60 ? `${after} s` : `${after / 60} min`}`);
   if (clearTimer) clearTimeout(clearTimer);
@@ -29,4 +30,5 @@ export async function copyText(value: string, what = 'Copied', secret = true): P
     }
     await navigator.clipboard.writeText('').catch(() => undefined);
   }, after * 1000);
+  return true;
 }
