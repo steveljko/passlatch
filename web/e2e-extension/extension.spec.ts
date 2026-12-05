@@ -15,6 +15,19 @@ import { join, resolve } from 'node:path';
 const port = process.env.E2E_PORT ?? '18310';
 const SERVER = `http://127.0.0.1:${port}`;
 const OWNER = { email: 'owner@example.test', password: 'purple elephant juggling quietly 42' };
+const SITE_PORT = Number(port) + 89;
+const SITE = `http://127.0.0.1:${SITE_PORT}`;
+const LOGIN = { name: 'Local Login', user: 'fill-user', password: 'Fill-p4ss-9b2d', url: `${SITE}/login` };
+// A login page with traps: a search box outside the form, a hidden password
+// field before the real one, and a listener like a framework's.
+const LOGIN_HTML = `<!doctype html><title>Login</title>
+<input name="q" type="text" placeholder="Search the site">
+<form><input type="password" name="trap" style="display:none">
+<input type="text" name="username" autocomplete="username"><input type="password" name="password">
+<button>Sign in</button></form>
+<script>window.seen = 0; document.addEventListener('input', () => window.seen++);</script>`;
+const STEP_HTML = `<!doctype html><title>Step 1</title>
+<input name="q" type="text" placeholder="Search"><form><input type="email" name="identifier"><button>Next</button></form>`;
 const ITEM = { name: 'Extension Test Site', user: 'ext-user', password: 'Ext-p4ssword-7c1e', url: 'https://site.example', totp: 'JBSWY3DPEHPK3PXP' };
 
 test.describe.configure({ mode: 'serial' });
@@ -75,6 +88,10 @@ test.beforeAll(async () => {
   ({ id: extId } = (await cdp.send('Extensions.loadUnpacked' as never, { path: join(out, 'chrome') } as never)) as { id: string });
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   ctx = browser.contexts()[0]!;
+  await ctx.route(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/(login|step1)$/, (r) => {
+    if (!new URL(r.request().url()).port.endsWith(String(SITE_PORT))) return r.fallback();
+    return r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/step1') ? STEP_HTML : LOGIN_HTML });
+  });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${port}` });
 });
 
@@ -114,6 +131,13 @@ test('set up the server with one item', async () => {
   await web.locator('#ed-totp').fill(ITEM.totp);
   await web.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(web.getByRole('heading', { name: ITEM.name })).toBeVisible();
+  await web.locator('button.new').click();
+  await web.locator('#ed-name').fill(LOGIN.name);
+  await web.locator('#ed-user').fill(LOGIN.user);
+  await web.locator('#ed-pw').fill(LOGIN.password);
+  await web.locator('#ed-url').fill(LOGIN.url);
+  await web.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(web.getByRole('heading', { name: LOGIN.name })).toBeVisible();
 });
 
 test('connect the extension to the server', async () => {
@@ -175,6 +199,63 @@ test('the popup reopens unlocked and shows an item with its code', async () => {
   await expect(popup.getByText('Nothing matches.')).toBeVisible();
   await popup.getByLabel('Search your vault').fill('extension test');
   await expect(popup.getByText(ITEM.name)).toBeVisible();
+});
+
+async function siteTab(url: string): Promise<{ site: Page; tab: number }> {
+  // Tab URLs are only visible with host permission, so find the new tab by id.
+  const ids = () => popup.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.id!));
+  const before = new Set(await ids());
+  const site = await ctx.newPage();
+  await site.goto(url);
+  const tab = (await ids()).find((id) => !before.has(id))!;
+  return { site, tab };
+}
+
+const field = (p: Page, name: string) => p.locator(`[name=${name}]`).inputValue();
+
+test('fill fills the login form of the matching site, and only that', async () => {
+  const { site, tab } = await siteTab(LOGIN.url);
+  await popup.goto(`chrome-extension://${extId}/popup.html?tab=${tab}`);
+  await expect(popup.getByRole('heading', { name: `On 127.0.0.1` })).toBeVisible({ timeout: 30_000 });
+  await expect(popup.getByRole('button', { name: `Fill ${LOGIN.name}` })).toBeVisible();
+  await expect(popup.getByRole('button', { name: `Fill ${ITEM.name}` })).toHaveCount(0);
+  await popup.getByRole('button', { name: `Fill ${LOGIN.name}` }).click();
+  await expect(popup.locator('.toast')).toContainText('Filled username and password');
+  expect(await field(site, 'username')).toBe(LOGIN.user);
+  expect(await field(site, 'password')).toBe(LOGIN.password);
+  expect(await field(site, 'trap')).toBe(''); // hidden: never filled
+  expect(await field(site, 'q')).toBe(''); // outside the form
+  expect(await site.evaluate(() => (window as unknown as { seen: number }).seen)).toBeGreaterThanOrEqual(2);
+
+  // Enter in the search box fills the best match too.
+  await site.reload();
+  await popup.reload();
+  await expect(popup.getByText('Press Enter to fill Local Login.')).toBeVisible({ timeout: 30_000 });
+  await popup.getByLabel('Search your vault').press('Enter');
+  await expect(popup.locator('.toast')).toContainText('Filled username and password');
+  expect(await field(site, 'password')).toBe(LOGIN.password);
+  await site.close();
+
+  // A first sign-in step: only the email field, never the search box.
+  const step = await siteTab(`${SITE}/step1`);
+  await popup.goto(`chrome-extension://${extId}/popup.html?tab=${step.tab}`);
+  await popup.getByRole('button', { name: `Fill ${LOGIN.name}` }).click();
+  await expect(popup.locator('.toast')).toContainText('Filled username');
+  expect(await field(step.site, 'identifier')).toBe(LOGIN.user);
+  expect(await field(step.site, 'q')).toBe('');
+  await step.site.close();
+
+  // Another host (localhost is not 127.0.0.1): nothing is offered.
+  const other = await siteTab(`http://localhost:${SITE_PORT}/login`);
+  await popup.goto(`chrome-extension://${extId}/popup.html?tab=${other.tab}`);
+  await expect(popup.getByText(LOGIN.name)).toBeVisible({ timeout: 30_000 });
+  await expect(popup.getByRole('button', { name: /^Fill / })).toHaveCount(0);
+  await popup.getByText(LOGIN.name).click();
+  await expect(popup.getByRole('heading', { name: LOGIN.name })).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Fill', exact: true })).toHaveCount(0);
+  expect(await field(other.site, 'password')).toBe('');
+  await other.site.close();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
 });
 
 test('lock wipes the keys; unlock needs only the password', async () => {
