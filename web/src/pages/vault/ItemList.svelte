@@ -27,10 +27,10 @@
     <span class="faint">{count}</span>
   </div>
   {#if items.length}
-    <ul class="rows scroll" bind:this={list} role="listbox" aria-label={title}>
+    <ul class="rows scroll" bind:this={list} aria-label={title}>
       {#each items as it (it.id)}
         {@const selected = view.selectedId === it.id}
-        <li role="option" aria-selected={selected} data-id={it.id}>
+        <li data-id={it.id}>
           <div
             class="row"
             class:selected
@@ -38,7 +38,7 @@
             ondragstart={(e) => e.dataTransfer?.setData('application/x-passlatch-item', it.id)}
             role="presentation"
           >
-            <button class="main" onclick={() => view.open(it.id)} tabindex={selected || (!view.selectedId && it === items[0]) ? 0 : -1}>
+            <button class="main" aria-current={selected ? 'true' : undefined} onclick={() => view.open(it.id)} tabindex={selected || (!view.selectedId && it === items[0]) ? 0 : -1}>
               <Tile name={it.data.name} />
               <span class="text">
                 <span class="name">
