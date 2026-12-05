@@ -22,7 +22,9 @@ or its backups does not reveal vault contents.**
   hashes, in `__Host-` cookies that are `HttpOnly`, `Secure` and
   `SameSite=Strict`; idle and absolute timeouts; a per-session CSRF header on
   every state-changing request; JSON-only bodies. The session token is
-  replaced when the second factor completes. Changing the password signs
+  replaced when the second factor completes. Authenticator codes are
+  accepted once, within one 30-second step of drift, and count towards the
+  same per-account lockout as passkeys. Changing the password signs
   out every other session.
 - *Cross-user access bugs.* Access is checked in the API, again in the store
   layer, and on Postgres a third time by row-level security on `items` and
@@ -69,6 +71,12 @@ with the database, mount offline guessing; rotate it by re-registering
 users. Logs never contain request bodies, tokens, cookies, OPAQUE messages
 or blobs; the only secret ever logged is the one-time setup token, by
 design, before setup.
+
+**Authenticator-app secrets** are the one secret the server must be able to
+read: it checks the codes. They are stored encrypted (AES-256-GCM, bound to
+the user) with a key derived from the cookie key, so a database or backup
+leak alone does not reveal them; the cookie key together with the database
+does. They protect sign-in only and give no access to vault contents.
 
 ## Reporting a vulnerability
 

@@ -187,6 +187,11 @@ means nobody can sign in** (vaults stay encrypted and intact, but every
 OPAQUE record is bound to it), so back up the whole data directory. To keep
 keys out of the volume, provide them as secrets with the `_FILE` variables.
 
+The cookie key also encrypts the authenticator-app secrets in the
+database. **Changing it signs everyone out and makes those authenticator
+apps unusable**: users then sign in with a passkey, or an admin resets
+their second factors so they can set the app up again.
+
 ## HTTPS with a reverse proxy
 
 Run passlatch on loopback and put a TLS-terminating proxy in front. Set
@@ -353,8 +358,10 @@ deploy/              Containerfile, compose.yaml, passlatch.container, Caddyfile
   sticky sessions for `/api/v1/auth/*`, `/api/v1/setup*` and
   `/api/v1/webauthn/*`; the limiter is an interface so a shared store can
   be added.
-- TOTP is not implemented; passkeys are the second factor. An admin can
-  reset a user's passkeys (the master password is still required).
+- Second factors are passkeys and authenticator apps (TOTP: SHA-1, six
+  digits, 30 seconds). There are no recovery codes: an admin can reset a
+  user's second factors (the master password is still required). On a
+  single-user server nobody can, so set up two of them.
 - The strict Content-Security-Policy (`default-src 'self'`, no inline
   scripts, `require-trusted-types-for 'script'`) applies to the front end
   too. It allows `'wasm-unsafe-eval'` for the OPAQUE and libsodium
