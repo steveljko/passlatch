@@ -14,6 +14,21 @@
   const fmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   let list: HTMLUListElement | undefined = $state();
 
+  // Brief check mark on the button that was used; the toast says the rest.
+  let copied = $state<string | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  function flash(key: string) {
+    copied = key;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = null), 1500);
+  }
+  function copyUser(it: VaultItem) {
+    void copyText(it.data.username!, 'Username copied', false).then((ok) => ok && flash(`${it.id}:u`));
+  }
+  function copyPassword(it: VaultItem) {
+    guard(() => void copyText(it.data.password!, 'Password copied').then((ok) => ok && flash(`${it.id}:p`)));
+  }
+
   $effect(() => {
     const id = view.selectedId;
     if (!id || !list) return;
@@ -51,8 +66,14 @@
               <span class="date">{fmt.format(new Date(it.updatedAt))}</span>
             </button>
             <span class="acts">
-              {#if it.data.username}<button class="icon-btn sm" aria-label={`Copy username for ${it.data.name}`} onclick={() => copyText(it.data.username!, 'Username copied', false)}><Icon name="user" size={15} /></button>{/if}
-              {#if it.data.password}<button class="icon-btn sm" aria-label={`Copy password for ${it.data.name}`} onclick={() => guard(() => copyText(it.data.password!, 'Password copied'))}><Icon name="copy" size={15} /></button>{/if}
+              {#if it.data.username}
+                {@const done = copied === `${it.id}:u`}
+                <button class="icon-btn sm" class:done title={done ? 'Copied' : 'Copy username'} aria-label={`Copy username for ${it.data.name}`} onclick={() => copyUser(it)}><Icon name={done ? 'check' : 'user'} size={15} /></button>
+              {/if}
+              {#if it.data.password}
+                {@const done = copied === `${it.id}:p`}
+                <button class="icon-btn sm" class:done title={done ? 'Copied' : 'Copy password'} aria-label={`Copy password for ${it.data.name}`} onclick={() => copyPassword(it)}><Icon name={done ? 'check' : 'key'} size={15} /></button>
+              {/if}
             </span>
           </div>
         </li>
@@ -158,11 +179,20 @@
   }
   .acts {
     position: absolute;
-    right: 8px;
+    right: 10px;
     display: none;
     gap: 2px;
-    padding-left: 8px;
-    background: inherit;
+  }
+  .acts .icon-btn {
+    color: var(--muted);
+  }
+  .acts .icon-btn:hover {
+    color: var(--text);
+    background: var(--surface);
+  }
+  .acts .done,
+  .acts .done:hover {
+    color: var(--accent-text);
   }
   .row:hover .acts,
   .row:focus-within .acts {
