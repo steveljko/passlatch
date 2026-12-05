@@ -386,11 +386,12 @@ type SessionInfo struct {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 	} `json:"user"`
-	SessionID   string `json:"sessionId"`
-	DeviceID    string `json:"deviceId"`
-	CSRFToken   string `json:"csrfToken"`
-	MFARequired bool   `json:"mfaRequired"`
-	Keys        *Keys  `json:"keys"`
+	SessionID   string   `json:"sessionId"`
+	DeviceID    string   `json:"deviceId"`
+	CSRFToken   string   `json:"csrfToken"`
+	MFARequired bool     `json:"mfaRequired"`
+	MFAMethods  []string `json:"mfaMethods"`
+	Keys        *Keys    `json:"keys"`
 }
 
 // Login runs OPAQUE login with password. It returns the response, and on

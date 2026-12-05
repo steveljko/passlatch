@@ -720,6 +720,7 @@ export interface paths {
                         "application/json": {
                             user?: components["schemas"]["User"];
                             mfaEnabled?: boolean;
+                            mfaMethods?: components["schemas"]["MFAMethods"];
                             /** Format: date-time */
                             updatedAt?: string;
                         };
@@ -1734,6 +1735,7 @@ export interface paths {
                         "application/json": {
                             users?: (components["schemas"]["User"] & {
                                 mfaEnabled?: boolean;
+                                mfaMethods?: components["schemas"]["MFAMethods"];
                             })[];
                         };
                     };
@@ -1837,7 +1839,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove a user's passkeys (lost authenticator)
+         * Remove a user's passkeys and authenticator app (lost device)
          * @description Signs the user out. Their master password is still required to sign in; this grants no vault access.
          */
         post: {
@@ -2072,6 +2074,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete sign-in with an authenticator code
+         * @description For an MFA-pending session whose account has an authenticator app:
+         *     the session token is replaced (a new cookie is set) and the keys are
+         *     returned. Failures count towards the per-account MFA rate limit.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Six digits; spaces are ignored.
+                         * @example 123456
+                         */
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed in */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Session"];
+                    };
+                };
+                /** @description `mfa_failed`: wrong, expired or already used code */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                429: components["responses"]["Error"];
+                /** @description `totp_unavailable`: the stored secret cannot be decrypted (the cookie key changed) */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/totp/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start adding an authenticator app
+         * @description Requires a fresh login. Returns a new secret, its otpauth URI for a
+         *     QR code, and a setup token (bound to this session, valid 10 minutes)
+         *     to send back with the first code. Nothing is stored yet.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A new secret */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            setupToken: string;
+                            /** @description Base32 without padding */
+                            secret: string;
+                            /** @example otpauth://totp/passlatch:me%40example.com?secret=...&issuer=passlatch */
+                            uri: string;
+                        };
+                    };
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Confirm and turn on the authenticator app
+         * @description Replaces any existing authenticator app. Requires a fresh login.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        setupToken: string;
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Turned on */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `setup_expired` */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `totp_invalid` */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                429: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /**
+         * Remove the authenticator app
+         * @description Requires a fresh login.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/icons/{host}": {
         parameters: {
             query?: never;
@@ -2154,6 +2361,7 @@ export interface components {
                 signup?: boolean;
                 webauthn?: boolean;
                 passkeyUnlock?: boolean;
+                /** @description Authenticator apps can be used as a second factor. */
                 totp?: boolean;
                 /** @description The server offers website icons. */
                 icons?: boolean;
@@ -2200,6 +2408,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
         };
+        MFAMethods: ("passkey" | "totp")[];
         Session: {
             user: components["schemas"]["User"];
             /** Format: uuid */
@@ -2212,6 +2421,8 @@ export interface components {
             /** Format: date-time */
             authenticatedAt?: string;
             mfaRequired: boolean;
+            /** @description When `mfaRequired`, the second factors this account can use. */
+            mfaMethods?: components["schemas"]["MFAMethods"];
             keys?: components["schemas"]["KeyMaterial"];
         };
         SessionSummary: {

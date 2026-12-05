@@ -17,7 +17,8 @@ import (
 
 type adminUserJSON struct {
 	userJSON
-	MFAEnabled bool `json:"mfaEnabled"`
+	MFAEnabled bool     `json:"mfaEnabled"`
+	MFAMethods []string `json:"mfaMethods"`
 }
 
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, _ *principal) {
@@ -28,12 +29,12 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, _ 
 	}
 	out := make([]adminUserJSON, 0, len(users))
 	for i := range users {
-		creds, err := s.store.ListWebAuthnCredentials(r.Context(), users[i].ID)
+		methods, err := s.mfaMethods(r.Context(), users[i].ID)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
-		out = append(out, adminUserJSON{userJSON: userOf(&users[i]), MFAEnabled: len(creds) > 0})
+		out = append(out, adminUserJSON{userJSON: userOf(&users[i]), MFAEnabled: len(methods) > 0, MFAMethods: methods})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})
 }
@@ -120,6 +121,10 @@ func (s *Server) handleAdminResetMFA(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 	if err := s.store.DeleteAllWebAuthnCredentials(r.Context(), id); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if err := s.store.DeleteTOTP(r.Context(), id); err != nil {
 		s.internalError(w, r, err)
 		return
 	}

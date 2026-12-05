@@ -25,6 +25,8 @@ const (
 	PasskeyAdded          = "passkey_added"
 	PasskeyRemoved        = "passkey_removed"
 	PasskeyUnlock         = "passkey_unlock"
+	TOTPAdded             = "totp_added"
+	TOTPRemoved           = "totp_removed"
 	PasswordChanged       = "password_changed"
 	AccountDeleted        = "account_deleted"
 	ItemShared            = "item_shared"

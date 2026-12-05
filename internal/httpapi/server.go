@@ -38,6 +38,7 @@ type Deps struct {
 	Web      http.Handler
 	Version  string
 	Icons    IconSource // nil disables the website icon proxy
+	TOTP     *auth.TOTP // nil disables authenticator apps
 }
 
 // IconSource fetches website icons; *icons.Service in production.
@@ -59,6 +60,7 @@ type Server struct {
 	version  string
 	state    *runtimeState
 	icons    IconSource
+	totp     *auth.TOTP
 	// iconFetches limits icon requests that reach the network, per user.
 	iconFetches Limiter
 
@@ -84,6 +86,7 @@ func New(d Deps) *Server {
 		sessions: d.Sessions, audit: d.Audit, limiter: lim, web: d.Web, version: d.Version,
 		state: &runtimeState{},
 		icons: d.Icons,
+		totp:  d.TOTP,
 		iconFetches: NewMemoryLimiter(LimitPolicy{
 			Burst: 120, Per: 500 * time.Millisecond, FreeFailures: 1 << 30,
 			BaseLockout: time.Second, MaxLockout: time.Second,
@@ -290,6 +293,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "GET "+p+"admin/settings", s.authed(admin, s.handleAdminGetSettings), small)
 	s.route(mux, "PUT "+p+"admin/settings", s.authed(admin, s.handleAdminPutSettings), small)
 	s.route(mux, "GET "+p+"admin/audit", s.authed(admin, s.handleAdminAudit), small)
+
+	s.route(mux, "POST "+p+"auth/totp", s.authed(authOpts{allowPending: true}, s.handleTOTPLogin), small)
+	s.route(mux, "POST "+p+"account/totp/setup", s.authed(authOpts{fresh: true}, s.handleTOTPSetup), small)
+	s.route(mux, "PUT "+p+"account/totp", s.authed(authOpts{fresh: true}, s.handleTOTPEnable), small)
+	s.route(mux, "DELETE "+p+"account/totp", s.authed(authOpts{fresh: true}, s.handleTOTPDisable), small)
 
 	s.route(mux, "GET "+p+"icons/{host}", s.authed(authOpts{}, s.handleIcon), small)
 

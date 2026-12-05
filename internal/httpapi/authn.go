@@ -189,6 +189,7 @@ type sessionResponse struct {
 	ExpiresAt       time.Time    `json:"expiresAt"`
 	AuthenticatedAt time.Time    `json:"authenticatedAt"`
 	MFARequired     bool         `json:"mfaRequired"`
+	MFAMethods      []string     `json:"mfaMethods,omitempty"` // when mfaRequired: "passkey", "totp"
 	Keys            *keyMaterial `json:"keys,omitempty"`
 }
 
@@ -264,13 +265,12 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if created {
 		s.audit.Record(ctx, audit.Event{UserID: u.ID, Action: audit.NewDevice, IP: ip})
 	}
-	creds, err := s.store.ListWebAuthnCredentials(ctx, u.ID)
+	methods, err := s.mfaMethods(ctx, u.ID)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	mfa := len(creds) > 0
-	x, token, err := s.sessions.Create(ctx, u.ID, dev.ID, mfa, ip, r.UserAgent())
+	x, token, err := s.sessions.Create(ctx, u.ID, dev.ID, len(methods) > 0, ip, r.UserAgent())
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -278,7 +278,11 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, s.sessions.Cookie(token, x))
 	s.audit.Record(ctx, audit.Event{UserID: u.ID, Action: audit.LoginSucceeded, IP: ip})
 	info(r).userID = u.ID
-	writeJSON(w, http.StatusOK, s.sessionResponse(u, x, true))
+	resp := s.sessionResponse(u, x, true)
+	if x.MFAPending {
+		resp.MFAMethods = methods
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, p *principal) {

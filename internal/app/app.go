@@ -79,6 +79,7 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, version st
 		Web:      webHandler,
 		Version:  version,
 		Icons:    iconSource(cfg),
+		TOTP:     auth.NewTOTP(keys),
 	})
 	if err := srv.LoadState(ctx); err != nil {
 		return fail(err)

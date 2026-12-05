@@ -12,8 +12,17 @@ import (
 	"github.com/steveljko/passlatch/internal/store"
 )
 
-func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request, p *principal) {
-	writeJSON(w, http.StatusOK, s.sessionResponse(p.User, p.Session, false))
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, p *principal) {
+	resp := s.sessionResponse(p.User, p.Session, false)
+	if p.Session.MFAPending {
+		methods, err := s.mfaMethods(r.Context(), p.User.ID)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		resp.MFAMethods = methods
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type sessionJSON struct {
@@ -116,14 +125,15 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request, p *p
 }
 
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request, p *principal) {
-	creds, err := s.store.ListWebAuthnCredentials(r.Context(), p.User.ID)
+	methods, err := s.mfaMethods(r.Context(), p.User.ID)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":       userOf(p.User),
-		"mfaEnabled": len(creds) > 0,
+		"mfaEnabled": len(methods) > 0,
+		"mfaMethods": methods,
 		"updatedAt":  p.User.UpdatedAt,
 	})
 }

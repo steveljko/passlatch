@@ -49,7 +49,7 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, _ *http.Request) {
 			"signup":        multi && s.state.Policy() != config.SignupClosed,
 			"webauthn":      wa,
 			"passkeyUnlock": wa,
-			"totp":          false,
+			"totp":          s.totp != nil,
 			"icons":         s.icons != nil,
 		},
 		Limits: map[string]int{

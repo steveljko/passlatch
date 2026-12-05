@@ -47,6 +47,12 @@ tags:
   - name: sessions
   - name: account
   - name: webauthn
+  - name: totp
+    description: |
+      Authenticator apps (RFC 6238: SHA-1, 6 digits, 30 s) as a second
+      factor. Unlike vault data the server must know the secret to check
+      codes; it stores it encrypted with a key derived from the cookie key.
+      Each code is accepted once.
   - name: items
   - name: sharing
     description: Multi-user mode only. Returns 404 in single-user mode.
@@ -397,6 +403,7 @@ paths:
                 properties:
                   user: { $ref: "#/components/schemas/User" }
                   mfaEnabled: { type: boolean }
+                  mfaMethods: { $ref: "#/components/schemas/MFAMethods" }
                   updatedAt: { type: string, format: date-time }
     delete:
       tags: [account]
@@ -886,6 +893,7 @@ paths:
                         - type: object
                           properties:
                             mfaEnabled: { type: boolean }
+                            mfaMethods: { $ref: "#/components/schemas/MFAMethods" }
         "403": { $ref: "#/components/responses/Error" }
 
   /admin/users/{id}:
@@ -923,7 +931,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/Id" }]
     post:
       tags: [admin]
-      summary: Remove a user's passkeys (lost authenticator)
+      summary: Remove a user's passkeys and authenticator app (lost device)
       description: Signs the user out. Their master password is still required to sign in; this grants no vault access.
       responses:
         "204": { description: Reset }
@@ -1018,6 +1026,101 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "200": { $ref: "#/components/responses/AuditEvents" }
+
+  /auth/totp:
+    post:
+      tags: [totp]
+      summary: Complete sign-in with an authenticator code
+      description: |
+        For an MFA-pending session whose account has an authenticator app:
+        the session token is replaced (a new cookie is set) and the keys are
+        returned. Failures count towards the per-account MFA rate limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, example: "123456", description: Six digits; spaces are ignored. }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401":
+          description: "`mfa_failed`: wrong, expired or already used code"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503":
+          description: "`totp_unavailable`: the stored secret cannot be decrypted (the cookie key changed)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /account/totp/setup:
+    post:
+      tags: [totp]
+      summary: Start adding an authenticator app
+      description: |
+        Requires a fresh login. Returns a new secret, its otpauth URI for a
+        QR code, and a setup token (bound to this session, valid 10 minutes)
+        to send back with the first code. Nothing is stored yet.
+      responses:
+        "200":
+          description: A new secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [setupToken, secret, uri]
+                properties:
+                  setupToken: { type: string }
+                  secret: { type: string, description: Base32 without padding, for manual entry. }
+                  uri: { type: string, example: "otpauth://totp/passlatch:me%40example.com?secret=...&issuer=passlatch" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /account/totp:
+    put:
+      tags: [totp]
+      summary: Confirm and turn on the authenticator app
+      description: Replaces any existing authenticator app. Requires a fresh login.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setupToken, code]
+              properties:
+                setupToken: { type: string }
+                code: { type: string }
+      responses:
+        "204": { description: Turned on }
+        "400":
+          description: "`setup_expired`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: "`totp_invalid`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [totp]
+      summary: Remove the authenticator app
+      description: Requires a fresh login.
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /icons/{host}:
     get:
@@ -1172,7 +1275,7 @@ components:
             signup: { type: boolean }
             webauthn: { type: boolean }
             passkeyUnlock: { type: boolean }
-            totp: { type: boolean }
+            totp: { type: boolean, description: Authenticator apps can be used as a second factor. }
             icons: { type: boolean, description: The server offers website icons. }
         limits:
           type: object
@@ -1217,6 +1320,9 @@ components:
         status: { type: string, enum: [active, disabled] }
         createdAt: { type: string, format: date-time }
 
+    MFAMethods:
+      type: array
+      items: { type: string, enum: [passkey, totp] }
     Session:
       type: object
       required: [user, sessionId, deviceId, csrfToken, expiresAt, mfaRequired]
@@ -1228,6 +1334,9 @@ components:
         expiresAt: { type: string, format: date-time }
         authenticatedAt: { type: string, format: date-time }
         mfaRequired: { type: boolean }
+        mfaMethods:
+          allOf: [{ $ref: "#/components/schemas/MFAMethods" }]
+          description: When `mfaRequired`, the second factors this account can use.
         keys: { $ref: "#/components/schemas/KeyMaterial" }
 
     SessionSummary:
