@@ -55,6 +55,7 @@ tags:
 
 security:
   - session: []
+    csrf: []
 
 paths:
   /server-info:
@@ -295,7 +296,6 @@ paths:
     post:
       tags: [auth]
       summary: Sign out this session
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "204": { description: Signed out }
         "401": { $ref: "#/components/responses/Error" }
@@ -333,7 +333,7 @@ paths:
     delete:
       tags: [sessions]
       summary: Revoke one session
-      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "204": { description: Revoked }
         "404": { $ref: "#/components/responses/Error" }
@@ -342,7 +342,6 @@ paths:
     post:
       tags: [sessions]
       summary: Revoke every session except this one
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "200":
           description: Count revoked
@@ -373,7 +372,7 @@ paths:
     delete:
       tags: [sessions]
       summary: Forget a device and sign out its sessions
-      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
@@ -400,7 +399,6 @@ paths:
         Requires a fresh OPAQUE login (within PASSLATCH_FRESH_AUTH_WINDOW,
         default 5 minutes). Refused with `single_user` on single-user servers
         and with `last_admin` for the only admin of a multi-user server.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "204": { description: Deleted }
         "401":
@@ -435,7 +433,6 @@ paths:
       tags: [account]
       summary: Start changing the master password (new OPAQUE registration)
       description: Requires a fresh login.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -457,7 +454,6 @@ paths:
         Stores the new OPAQUE record and the re-wrapped vault key in one
         transaction and signs out every other session. `publicKey` cannot
         change; `wrappedPrivateKey` is optional.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -480,7 +476,6 @@ paths:
     post:
       tags: [webauthn]
       summary: Options for registering a passkey
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         content:
           application/json:
@@ -497,7 +492,6 @@ paths:
     post:
       tags: [webauthn]
       summary: Register a passkey
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -527,7 +521,6 @@ paths:
       tags: [webauthn]
       summary: Options for a passkey assertion
       description: Second factor for an MFA-pending session, or passkey unlock of a signed-in session.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         content:
           application/json:
@@ -545,7 +538,6 @@ paths:
         is replaced (a new cookie is set) and the keys are returned. For a
         signed-in session it records a fresh authentication and returns the
         keys and the credential's `prfWrappedKey`.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -595,7 +587,7 @@ paths:
       tags: [webauthn]
       summary: Remove a passkey
       description: Requires a fresh login.
-      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
@@ -625,7 +617,6 @@ paths:
     post:
       tags: [items]
       summary: Create an item
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -651,7 +642,6 @@ paths:
       tags: [items]
       summary: Create many items in one transaction (import)
       description: All or nothing. At most PASSLATCH_MAX_BATCH_ITEMS (default 500) items.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -697,7 +687,6 @@ paths:
         `version` must be the version the edit was based on. If the item has
         changed since, the answer is 409 with `currentVersion`; fetch it,
         merge and retry. Owners and editors may update.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -724,7 +713,6 @@ paths:
       summary: Soft-delete an item (owner only)
       description: The blob is dropped at once; the deletion syncs to other devices and the row is purged after PASSLATCH_DELETED_RETENTION.
       parameters:
-        - $ref: "#/components/parameters/CSRF"
         - name: version
           in: query
           required: true
@@ -740,7 +728,6 @@ paths:
     post:
       tags: [sharing]
       summary: Find a user's public key by email
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -786,7 +773,6 @@ paths:
       tags: [sharing]
       summary: Share an item (owner only)
       description: "`wrappedItemKey` is the item key wrapped for the recipient's public key by the client."
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -809,7 +795,6 @@ paths:
     patch:
       tags: [sharing]
       summary: Change a user's permission (owner only)
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -831,7 +816,6 @@ paths:
         The owner may revoke anyone else; any other user may remove their own
         access. The user's devices see the item in `removed` on their next
         sync. Rotate the item key afterwards if the user may have kept it.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "204": { description: Revoked }
         "400": { $ref: "#/components/responses/Error" }
@@ -847,7 +831,6 @@ paths:
         In one transaction: replaces the blob (re-encrypted under the new
         key) and the complete access list. `access` must include the owner;
         users left out lose access.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -901,7 +884,6 @@ paths:
       tags: [admin]
       summary: Disable, enable, promote or demote an account
       description: Disabling signs the user out. Admins cannot change their own account here.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -922,7 +904,6 @@ paths:
     delete:
       tags: [admin]
       summary: Delete an account and its items
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "204": { description: Deleted }
         "400": { $ref: "#/components/responses/Error" }
@@ -934,7 +915,6 @@ paths:
       tags: [admin]
       summary: Remove a user's passkeys (lost authenticator)
       description: Signs the user out. Their master password is still required to sign in; this grants no vault access.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       responses:
         "204": { description: Reset }
         "404": { $ref: "#/components/responses/Error" }
@@ -958,7 +938,6 @@ paths:
       tags: [admin]
       summary: Create an invite
       description: The token is returned once and never stored; share it out of band.
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -986,7 +965,7 @@ paths:
     delete:
       tags: [admin]
       summary: Revoke an invite
-      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/CSRF" }]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "204": { description: Revoked }
         "404": { $ref: "#/components/responses/Error" }
@@ -1004,7 +983,6 @@ paths:
     put:
       tags: [admin]
       summary: Change the sign-up policy
-      parameters: [{ $ref: "#/components/parameters/CSRF" }]
       requestBody:
         required: true
         content:
@@ -1037,6 +1015,14 @@ components:
       type: apiKey
       in: cookie
       name: __Host-passlatch_session
+    csrf:
+      type: apiKey
+      in: header
+      name: X-Passlatch-CSRF
+      description: |
+        The session's CSRF token (from login, `GET /session` or the WebAuthn
+        login). Required on every authenticated request that is not `GET` or
+        `HEAD`; without it the server answers 403 with code `csrf`.
 
   parameters:
     Id:
@@ -1044,12 +1030,6 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
-    CSRF:
-      name: X-Passlatch-CSRF
-      in: header
-      required: true
-      description: The session's CSRF token.
-      schema: { type: string }
     Limit:
       name: limit
       in: query
