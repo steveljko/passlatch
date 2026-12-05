@@ -111,6 +111,14 @@ type WebAuthnCredential struct {
 	LastUsedAt    *time.Time
 }
 
+// TOTP is a user's authenticator app. Secret is encrypted by the API layer.
+type TOTP struct {
+	UserID    string
+	Secret    []byte
+	LastStep  int64
+	CreatedAt time.Time
+}
+
 type Item struct {
 	ID         string
 	OwnerID    string
@@ -221,6 +229,15 @@ type Store interface {
 	UpdateWebAuthnCredentialUse(ctx context.Context, userID, id string, signCount uint32, record []byte, at time.Time) error
 	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
 	DeleteAllWebAuthnCredentials(ctx context.Context, userID string) error
+
+	// SetTOTP adds or replaces the user's authenticator app.
+	SetTOTP(ctx context.Context, t *TOTP) error
+	GetTOTP(ctx context.Context, userID string) (*TOTP, error)
+	// UseTOTPStep records step as used. It fails with ErrExists when step is
+	// not newer than the last used step (a replayed code), ErrNotFound when
+	// the user has no authenticator app.
+	UseTOTPStep(ctx context.Context, userID string, step int64) error
+	DeleteTOTP(ctx context.Context, userID string) error
 
 	CreateItems(ctx context.Context, userID string, items []NewItem, maxItems int) ([]ItemView, error)
 	GetItem(ctx context.Context, userID, itemID string) (*ItemView, error)

@@ -270,3 +270,51 @@ func nonNil(s []string) []string {
 	}
 	return s
 }
+
+func (s *Store) SetTOTP(ctx context.Context, t *store.TOTP) error {
+	t.CreatedAt = Now()
+	return s.tx(ctx, t.UserID, func(q q) error {
+		if _, err := q.exec(`DELETE FROM totp_creds WHERE user_id = ?`, t.UserID); err != nil {
+			return err
+		}
+		_, err := q.exec(`INSERT INTO totp_creds (user_id, secret, last_step, created_at) VALUES (?, ?, ?, ?)`,
+			t.UserID, t.Secret, t.LastStep, q.t(t.CreatedAt))
+		return err
+	})
+}
+
+func (s *Store) GetTOTP(ctx context.Context, userID string) (*store.TOTP, error) {
+	if !ValidID(userID) {
+		return nil, store.ErrNotFound
+	}
+	t := &store.TOTP{}
+	err := s.conn(ctx).row(`SELECT user_id, secret, last_step, created_at FROM totp_creds WHERE user_id = ?`, userID).
+		Scan(&t.UserID, &t.Secret, &t.LastStep, scanTime{&t.CreatedAt})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, store.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *Store) UseTOTPStep(ctx context.Context, userID string, step int64) error {
+	q := s.conn(ctx)
+	n, err := q.execN(`UPDATE totp_creds SET last_step = ? WHERE user_id = ? AND last_step < ?`, step, userID, step)
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
+	if _, err := s.GetTOTP(ctx, userID); err != nil {
+		return err
+	}
+	return store.ErrExists
+}
+
+func (s *Store) DeleteTOTP(ctx context.Context, userID string) error {
+	_, err := s.conn(ctx).exec(`DELETE FROM totp_creds WHERE user_id = ?`, userID)
+	return err
+}

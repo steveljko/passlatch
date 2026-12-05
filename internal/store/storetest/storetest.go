@@ -27,6 +27,7 @@ func Run(t *testing.T, newStore Factory) {
 		"Invites":            testInvites,
 		"SessionsDevices":    testSessionsDevices,
 		"WebAuthn":           testWebAuthn,
+		"TOTP":               testTOTP,
 		"ItemsVersioning":    testItemsVersioning,
 		"ItemLimits":         testItemLimits,
 		"Sync":               testSync,
@@ -286,6 +287,32 @@ func testWebAuthn(t *testing.T, s store.Store) {
 	other := mkUser(t, s, store.RoleUser)
 	wantErr(t, s.DeleteWebAuthnCredential(ctx, other.ID, c.ID), store.ErrNotFound)
 	must(t, s.DeleteWebAuthnCredential(ctx, u.ID, c.ID))
+}
+
+func testTOTP(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	u := mkUser(t, s, store.RoleUser)
+	_, err := s.GetTOTP(ctx, u.ID)
+	wantErr(t, err, store.ErrNotFound)
+	wantErr(t, s.UseTOTPStep(ctx, u.ID, 5), store.ErrNotFound)
+	must(t, s.SetTOTP(ctx, &store.TOTP{UserID: u.ID, Secret: []byte("s1"), LastStep: 10}))
+	must(t, s.SetTOTP(ctx, &store.TOTP{UserID: u.ID, Secret: []byte("s2"), LastStep: 10})) // replaces
+	got, err := s.GetTOTP(ctx, u.ID)
+	must(t, err)
+	if string(got.Secret) != "s2" || got.LastStep != 10 || got.CreatedAt.IsZero() {
+		t.Fatalf("%+v", got)
+	}
+	wantErr(t, s.UseTOTPStep(ctx, u.ID, 10), store.ErrExists) // not newer
+	must(t, s.UseTOTPStep(ctx, u.ID, 11))
+	wantErr(t, s.UseTOTPStep(ctx, u.ID, 11), store.ErrExists) // replay
+	must(t, s.DeleteTOTP(ctx, u.ID))
+	_, err = s.GetTOTP(ctx, u.ID)
+	wantErr(t, err, store.ErrNotFound)
+	// Deleting the user removes it too.
+	must(t, s.SetTOTP(ctx, &store.TOTP{UserID: u.ID, Secret: []byte("s3")}))
+	must(t, s.DeleteUser(ctx, u.ID))
+	_, err = s.GetTOTP(ctx, u.ID)
+	wantErr(t, err, store.ErrNotFound)
 }
 
 func testItemsVersioning(t *testing.T, s store.Store) {
