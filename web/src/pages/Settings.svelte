@@ -4,6 +4,7 @@
   import Account from './settings/Account.svelte';
   import Admin from './settings/Admin.svelte';
   import ImportExport from './settings/ImportExport.svelte';
+  import People from './settings/People.svelte';
   import Prefs from './settings/Prefs.svelte';
   import Security from './settings/Security.svelte';
 
@@ -13,6 +14,7 @@
     appearance: ['Appearance', 'How passlatch looks on this device.'],
     clipboard: ['Clipboard and items', 'Copying and new items.'],
     import: ['Import and export', 'Bring passwords in, or take them with you.'],
+    people: ['People', 'Check that you share with the right person, not with someone the server put in between.'],
     admin: ['Admin', 'Accounts, invites and the audit log for this server.'],
   } as const;
   const s = $derived(view.settings ?? 'account');
@@ -26,6 +28,7 @@
     {:else if s === 'security'}<Security />
     {:else if s === 'appearance' || s === 'clipboard'}<Prefs section={s} />
     {:else if s === 'import'}<ImportExport />
+    {:else if s === 'people' && app.multi}<People />
     {:else if s === 'admin' && app.isAdmin}<Admin />
     {/if}
   </div>

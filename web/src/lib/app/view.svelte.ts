@@ -1,7 +1,7 @@
 // What the vault screen is showing. Not persisted (except via prefs).
 import type { Filter } from '../vault/filter';
 
-export type SettingsSection = 'account' | 'security' | 'appearance' | 'clipboard' | 'import' | 'admin';
+export type SettingsSection = 'account' | 'security' | 'appearance' | 'clipboard' | 'import' | 'people' | 'admin';
 export type Pane = null | 'details' | 'edit' | 'new';
 
 class View {

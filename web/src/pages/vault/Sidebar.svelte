@@ -40,6 +40,7 @@
     { id: 'appearance', label: 'Appearance', icon: 'palette' },
     { id: 'clipboard', label: 'Clipboard and items', icon: 'clipboard' },
     { id: 'import', label: 'Import and export', icon: 'upload' },
+    ...(app.multi ? [{ id: 'people' as SettingsSection, label: 'People', icon: 'user' as IconName }] : []),
     ...(app.isAdmin ? [{ id: 'admin' as SettingsSection, label: 'Admin', icon: 'users' as IconName }] : []),
   ]);
 

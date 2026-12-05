@@ -73,7 +73,7 @@
   });
   const crumb = $derived(
     view.settings
-      ? { settings: true, text: { account: 'Account', security: 'Security', appearance: 'Appearance', clipboard: 'Clipboard and items', import: 'Import and export', admin: 'Admin' }[view.settings] }
+      ? { settings: true, text: { account: 'Account', security: 'Security', appearance: 'Appearance', clipboard: 'Clipboard and items', import: 'Import and export', people: 'People', admin: 'Admin' }[view.settings] }
       : { settings: false, text: searching ? 'Search' : view.folderId ? folderPath(vault.meta.folders, view.folderId).join(' / ') : view.tag ? `#${view.tag}` : FILTER_LABELS[view.filter] },
   );
   const listTitle = $derived(searching ? `Results for “${view.search.trim()}”` : crumb.text);
