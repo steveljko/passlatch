@@ -96,7 +96,7 @@
     <Tile name={d.name} url={d.url} size={44} />
     <div class="ttl">
       <h2>{d.name || 'Untitled'}</h2>
-      {#if d.url}<span class="muted url">{hostOf(d.url)}</span>{/if}
+      {#if d.url}<span class="muted url one-line" title={d.url}>{hostOf(d.url)}</span>{/if}
     </div>
     <button class="icon-btn" aria-label="Close details" onclick={() => view.close()}><Icon name="x" /></button>
   </header>
@@ -134,7 +134,7 @@
         </div>
       {/if}
       {#if d.url}
-        <div class="f"><dt>Website</dt><dd>{#if href}<a href={href} target="_blank" rel="noopener noreferrer">{d.url}</a>{:else}{d.url}{/if}</dd><dd class="act"><button class="icon-btn sm" aria-label="Copy website" onclick={() => copyText(d.url!, 'Website copied', false)}><Icon name="copy" size={15} /></button></dd></div>
+        <div class="f"><dt>Website</dt><dd class="one-line" title={d.url}>{#if href}<a href={href} target="_blank" rel="noopener noreferrer">{d.url}</a>{:else}{d.url}{/if}</dd><dd class="act"><button class="icon-btn sm" aria-label="Copy website" onclick={() => copyText(d.url!, 'Website copied', false)}><Icon name="copy" size={15} /></button></dd></div>
       {/if}
       {#each d.fields ?? [] as fld, i (i)}
         <div class="f"><dt>{fld.label}</dt><dd class:mono={fld.secret}>{fld.secret ? '••••••' : fld.value}</dd><dd class="act"><button class="icon-btn sm" aria-label={`Copy ${fld.label}`} onclick={() => guard(() => copyText(fld.value, `${fld.label} copied`, !!fld.secret))}><Icon name="copy" size={15} /></button></dd></div>
@@ -295,6 +295,13 @@
     margin: 0;
     font-size: 13px;
     overflow-wrap: anywhere;
+  }
+  /* Long URLs stay on one line and end in "…"; the full one is in the tooltip. */
+  .one-line {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
   }
   dd a {
     color: var(--text);
