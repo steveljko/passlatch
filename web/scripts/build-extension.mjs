@@ -22,9 +22,13 @@ const common = {
   icons,
   action: { default_popup: 'popup.html', default_title: 'passlatch', default_icon: icons },
   options_ui: { page: 'options.html', open_in_tab: true },
-  // Nothing on web pages: the popup reads the current tab's address only when
-  // you open it (activeTab), and talks only to the server you allow.
-  permissions: ['storage', 'alarms', 'idle', 'activeTab', 'clipboardWrite'],
+  // Nothing on web pages until you ask: opening the popup lets it read the
+  // current tab's address and, when you press Fill, fill that tab (activeTab
+  // with scripting). It talks only to the server you allow.
+  permissions: ['storage', 'alarms', 'idle', 'activeTab', 'scripting', 'clipboardWrite'],
+  commands: {
+    _execute_action: { suggested_key: { default: 'Ctrl+Shift+L', mac: 'Command+Shift+L' }, description: 'Open passlatch (then Enter fills this site)' },
+  },
   optional_host_permissions: ['http://*/*', 'https://*/*'],
   ...(testHosts.length ? { host_permissions: testHosts } : {}),
   content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },

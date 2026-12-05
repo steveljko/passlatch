@@ -11,6 +11,8 @@ export default defineConfig({
   root,
   base: './',
   publicDir: resolve(root, 'public'),
+  // Test builds let the popup be told which tab to fill (it is opened as a page).
+  define: { __EXT_TEST__: JSON.stringify(!!process.env.PASSLATCH_EXT_TEST_HOSTS) },
   plugins: [svelte({ compilerOptions: { fragments: 'tree', css: 'external' } })],
   worker: { format: 'es' },
   build: {

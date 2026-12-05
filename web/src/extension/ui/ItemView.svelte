@@ -4,10 +4,11 @@
   import { safeHref, type VaultItem } from '../../lib/vault/types';
   import { ext } from '../lib/browser';
   import { copy } from '../lib/copy';
+  import { fillAndClose } from '../lib/fillui';
   import Code from './Code.svelte';
   import Tile from './Tile.svelte';
 
-  let { item, onback }: { item: VaultItem; onback: () => void } = $props();
+  let { item, onback, canFill = false }: { item: VaultItem; onback: () => void; canFill?: boolean } = $props();
   const d = $derived(item.data);
   const href = $derived(safeHref(d.url));
   let reveal = $state(false);
@@ -22,6 +23,7 @@
   <button class="icon-btn" aria-label="Back" title="Back" onclick={onback}><Icon name="arrowleft" size={18} /></button>
   <Tile name={d.name} />
   <h1 class="display">{d.name}</h1>
+  {#if canFill}<button class="btn btn-primary fill" onclick={() => fillAndClose(item)}>Fill</button>{/if}
 </div>
 
 <dl>
@@ -70,6 +72,11 @@
     align-items: center;
     gap: 10px;
     padding: 12px 14px 6px;
+  }
+  .fill {
+    margin-left: auto;
+    flex: none;
+    padding: 6px 16px;
   }
   h1 {
     margin: 0;
