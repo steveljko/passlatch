@@ -42,6 +42,9 @@ type Client struct {
 	VaultKey []byte
 	Priv     *ecdh.PrivateKey
 
+	// Header is added to every request (the extension tests use it).
+	Header http.Header
+
 	RP    virtualwebauthn.RelyingParty
 	Authn virtualwebauthn.Authenticator
 	Cred  *virtualwebauthn.Credential
@@ -105,6 +108,9 @@ func (c *Client) Do(method, path string, body any) *Response {
 	}
 	if c.CSRF != "" {
 		req.Header.Set("X-Passlatch-CSRF", c.CSRF)
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -391,6 +397,7 @@ type SessionInfo struct {
 	CSRFToken   string   `json:"csrfToken"`
 	MFARequired bool     `json:"mfaRequired"`
 	MFAMethods  []string `json:"mfaMethods"`
+	Token       string   `json:"token"`
 	Keys        *Keys    `json:"keys"`
 }
 

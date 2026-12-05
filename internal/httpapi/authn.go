@@ -182,15 +182,18 @@ type loginFinishReq struct {
 }
 
 type sessionResponse struct {
-	User            userJSON     `json:"user"`
-	SessionID       string       `json:"sessionId"`
-	DeviceID        string       `json:"deviceId"`
-	CSRFToken       string       `json:"csrfToken"`
-	ExpiresAt       time.Time    `json:"expiresAt"`
-	AuthenticatedAt time.Time    `json:"authenticatedAt"`
-	MFARequired     bool         `json:"mfaRequired"`
-	MFAMethods      []string     `json:"mfaMethods,omitempty"` // when mfaRequired: "passkey", "totp"
-	Keys            *keyMaterial `json:"keys,omitempty"`
+	User            userJSON  `json:"user"`
+	SessionID       string    `json:"sessionId"`
+	DeviceID        string    `json:"deviceId"`
+	CSRFToken       string    `json:"csrfToken"`
+	ExpiresAt       time.Time `json:"expiresAt"`
+	AuthenticatedAt time.Time `json:"authenticatedAt"`
+	MFARequired     bool      `json:"mfaRequired"`
+	MFAMethods      []string  `json:"mfaMethods,omitempty"` // when mfaRequired: "passkey", "totp"
+	// Token is the session token, only for the browser extension, which
+	// sends it as a bearer token. Everyone else gets a cookie.
+	Token string       `json:"token,omitempty"`
+	Keys  *keyMaterial `json:"keys,omitempty"`
 }
 
 func (s *Server) sessionResponse(u *store.User, x *store.Session, withKeys bool) sessionResponse {
@@ -275,10 +278,10 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	http.SetCookie(w, s.sessions.Cookie(token, x))
+	resp := s.sessionResponse(u, x, true)
+	s.handOver(w, r, token, x, &resp)
 	s.audit.Record(ctx, audit.Event{UserID: u.ID, Action: audit.LoginSucceeded, IP: ip})
 	info(r).userID = u.ID
-	resp := s.sessionResponse(u, x, true)
 	if x.MFAPending {
 		resp.MFAMethods = methods
 	}
@@ -293,4 +296,14 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, p *princip
 	http.SetCookie(w, auth.ClearCookie())
 	s.audit.Record(r.Context(), audit.Event{UserID: p.User.ID, Action: audit.Logout, IP: s.clientIP(r)})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handOver gives a new session token to the client: in the response body
+// for the browser extension, in the cookie for everyone else.
+func (s *Server) handOver(w http.ResponseWriter, r *http.Request, token string, x *store.Session, resp *sessionResponse) {
+	if extensionClient(r) {
+		resp.Token = token
+		return
+	}
+	http.SetCookie(w, s.sessions.Cookie(token, x))
 }

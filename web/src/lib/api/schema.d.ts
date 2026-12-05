@@ -2414,6 +2414,8 @@ export interface components {
             mfaRequired: boolean;
             /** @description When `mfaRequired`, the second factors this account can use. */
             mfaMethods?: components["schemas"]["MFAMethods"];
+            /** @description The session token, only for the browser extension (sent as a bearer token). */
+            token?: string;
             keys?: components["schemas"]["KeyMaterial"];
         };
         SessionSummary: {

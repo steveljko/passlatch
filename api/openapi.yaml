@@ -19,6 +19,14 @@ info:
     CSRF token in the `X-Passlatch-CSRF` header. The token is returned by
     login, by `GET /session` and by the WebAuthn login.
 
+    **Browser extension.** A request with `X-Passlatch-Client: extension`
+    and an `Origin` of `chrome-extension://…` or `moz-extension://…` gets
+    no cookie: login and `POST /auth/totp` return the session token as
+    `token` instead, and the extension sends it as
+    `Authorization: Bearer <token>`. Bearer requests need no CSRF token,
+    because browsers never attach that header on their own. Web pages cannot
+    set `Origin`, so script on the server's own pages cannot obtain a token.
+
     **OPAQUE (RFC 9807).** OPRF and AKE on ristretto255 with SHA-512 (KDF,
     MAC and hash), empty context. The client identity is the normalised
     (trimmed, lower-case) email; the server identity is not set (the server
@@ -68,6 +76,7 @@ tags:
 security:
   - session: []
     csrf: []
+  - bearer: []
 
 paths:
   /server-info:
@@ -1149,6 +1158,10 @@ paths:
 
 components:
   securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: The session token, for the browser extension only (see the introduction).
     session:
       type: apiKey
       in: cookie
@@ -1332,6 +1345,9 @@ components:
         mfaMethods:
           allOf: [{ $ref: "#/components/schemas/MFAMethods" }]
           description: When `mfaRequired`, the second factors this account can use.
+        token:
+          type: string
+          description: The session token, only for the browser extension (sent as a bearer token).
         keys: { $ref: "#/components/schemas/KeyMaterial" }
 
     SessionSummary:

@@ -240,18 +240,24 @@ func (s *Server) authed(o authOpts, h func(http.ResponseWriter, *http.Request, *
 			errNotFound(w)
 			return
 		}
-		c, err := r.Cookie(auth.CookieName)
-		if err != nil {
-			errUnauthorized(w)
-			return
+		token, bearer := bearerToken(r)
+		if !bearer {
+			c, err := r.Cookie(auth.CookieName)
+			if err != nil {
+				errUnauthorized(w)
+				return
+			}
+			token = c.Value
 		}
-		x, err := s.sessions.Lookup(r.Context(), c.Value)
+		x, err := s.sessions.Lookup(r.Context(), token)
 		if err != nil {
 			if err != auth.ErrNoSession { //nolint:errorlint // sentinel returned directly
 				s.internalError(w, r, err)
 				return
 			}
-			http.SetCookie(w, auth.ClearCookie())
+			if !bearer {
+				http.SetCookie(w, auth.ClearCookie())
+			}
 			errUnauthorized(w)
 			return
 		}
@@ -261,7 +267,9 @@ func (s *Server) authed(o authOpts, h func(http.ResponseWriter, *http.Request, *
 			return
 		}
 		info(r).userID = u.ID
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		// A bearer token is never sent by the browser on its own, so it
+		// needs no CSRF token; a cookie is, so it does.
+		if !bearer && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if !s.sessions.VerifyCSRF(x.ID, r.Header.Get(auth.CSRFHeader)) {
 				writeError(w, http.StatusForbidden, "csrf", "missing or invalid "+auth.CSRFHeader+" header")
 				return
@@ -303,4 +311,31 @@ func (s *Server) allow(w http.ResponseWriter, key string) bool {
 	w.Header().Set("Retry-After", itoa(secs))
 	writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, try again later")
 	return false
+}
+
+// bearerToken returns the session token from an Authorization: Bearer
+// header. The browser extension uses it instead of the cookie.
+func bearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	const prefix = "Bearer "
+	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(h[len(prefix):]), true
+}
+
+// ExtensionClientHeader marks requests from the passlatch browser extension.
+const ExtensionClientHeader = "X-Passlatch-Client"
+
+// extensionClient reports whether the request comes from the browser
+// extension, which then gets its session token in the response body rather
+// than in a cookie. Both the header and an extension Origin are required:
+// browsers do not let web pages set the Origin header, so script on the
+// server's own pages cannot obtain a token this way.
+func extensionClient(r *http.Request) bool {
+	if r.Header.Get(ExtensionClientHeader) != "extension" {
+		return false
+	}
+	o := r.Header.Get("Origin")
+	return strings.HasPrefix(o, "chrome-extension://") || strings.HasPrefix(o, "moz-extension://")
 }

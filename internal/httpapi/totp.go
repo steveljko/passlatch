@@ -166,6 +166,7 @@ func (s *Server) handleTOTPLogin(w http.ResponseWriter, r *http.Request, p *prin
 	}
 	s.limiter.Succeed(failKey)
 	x := p.Session
+	resp := s.sessionResponse(p.User, x, true)
 	if x.MFAPending {
 		token, err := s.sessions.Promote(ctx, x)
 		if err != nil {
@@ -176,10 +177,11 @@ func (s *Server) handleTOTPLogin(w http.ResponseWriter, r *http.Request, p *prin
 			s.internalError(w, r, err)
 			return
 		}
-		http.SetCookie(w, s.sessions.Cookie(token, x))
+		resp = s.sessionResponse(p.User, x, true)
+		s.handOver(w, r, token, x, &resp)
 		s.audit.Record(ctx, audit.Event{UserID: p.User.ID, Action: audit.MFASucceeded, IP: ip})
 	}
-	writeJSON(w, http.StatusOK, s.sessionResponse(p.User, x, true))
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // cleanCode drops the spaces people type or paste ("123 456").
