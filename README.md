@@ -122,7 +122,17 @@ Or pre-set a token with a secret: `PASSLATCH_SETUP_TOKEN_FILE=/run/secrets/setup
 
 ## Single and multi user
 
-The same binary does both; the mode is chosen at setup and cannot change.
+The same binary does both; the mode is chosen at setup. A single-user
+server can later become a multi-user one (not the other way round):
+
+```sh
+podman exec passlatch /passlatch upgrade-to-multi --yes
+podman restart passlatch
+```
+
+Your account stays as it is and becomes the admin, sign-up starts as
+invite-only, and no keys or items change. Remove `PASSLATCH_MODE=single`
+first if you set it. Back up the data volume before, as for any upgrade.
 
 | | single | multi |
 |---|---|---|
@@ -271,6 +281,8 @@ Downgrades across a migration are not supported; restore the backup instead.
 passlatch serve          run the server (default)
 passlatch migrate        apply database migrations and exit
 passlatch setup-token    print the setup token (--rotate to replace it)
+passlatch upgrade-to-multi --yes
+                         turn a single-user server into a multi-user one
 passlatch healthcheck    exit 0 if the local server answers /healthz (used by HEALTHCHECK)
 passlatch version
 ```
