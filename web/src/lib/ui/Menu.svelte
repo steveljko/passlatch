@@ -4,7 +4,9 @@
   let el: HTMLDivElement | undefined = $state();
 
   $effect(() => {
-    if (open) (el?.querySelector('[role=menuitem], button') as HTMLElement | null)?.focus();
+    // The first menu item, not a control inside the menu (such as the theme
+    // switch), whose arrow keys would then change it.
+    if (open) (el?.querySelector('[role=menuitem]') as HTMLElement | null)?.focus();
   });
 
   function key(e: KeyboardEvent) {
@@ -13,7 +15,7 @@
       open = false;
       return;
     }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.defaultPrevented || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return; // handled by a control inside
     e.preventDefault();
     const items = [...(el?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
