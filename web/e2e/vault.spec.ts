@@ -1,0 +1,253 @@
+// The whole product against the real server: setup, account creation,
+// items, sign-out and sign-in, locking and (multi-user) sharing. Every page
+// must run under the server's strict CSP with Trusted Types, and no
+// plaintext may reach the network or IndexedDB.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+const MODE = (process.env.E2E_MODE ?? 'multi') as 'single' | 'multi';
+const OWNER = { email: 'owner@example.test', password: 'purple elephant juggling quietly 42' };
+const FRIEND = { email: 'friend@example.test', password: 'orange giraffe whistling softly 17' };
+// Distinctive strings that must only ever exist decrypted in memory.
+const MARKER_NAME = 'Plaintext Marker Bank';
+const MARKER_SECRET = 'zebra-MARKER-7f3c9a-secret';
+const MARKERS = [MARKER_NAME, MARKER_SECRET, 'marker-user'];
+
+test.describe.configure({ mode: 'serial' });
+
+interface Watched {
+  page: Page;
+  errors: string[];
+  leaks: string[];
+}
+
+async function open(browser: Browser): Promise<{ ctx: BrowserContext; w: Watched }> {
+  const ctx = await browser.newContext({ acceptDownloads: true });
+  const page = await ctx.newPage();
+  const w: Watched = { page, errors: [], leaks: [] };
+  page.on('console', (m) => {
+    // The browser logs expected 4xx answers (e.g. the signed-out session check).
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) w.errors.push(m.text());
+  });
+  page.on('pageerror', (e) => w.errors.push(e.message));
+  page.on('request', (r) => {
+    const body = r.postData() ?? '';
+    const url = r.url();
+    for (const m of MARKERS) {
+      const b64 = Buffer.from(m).toString('base64');
+      if (body.includes(m) || body.includes(b64) || url.includes(encodeURIComponent(m))) w.leaks.push(`${r.method()} ${url}`);
+    }
+  });
+  return { ctx, w };
+}
+
+async function storedPlaintext(page: Page): Promise<string[]> {
+  return page.evaluate(async (markers) => {
+    const hits: string[] = [];
+    const dec = new TextDecoder('latin1');
+    const text = (v: unknown) => JSON.stringify(v, (_k, x) => (ArrayBuffer.isView(x) ? dec.decode(x as Uint8Array) : x instanceof ArrayBuffer ? dec.decode(new Uint8Array(x)) : x));
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue;
+      const db = await new Promise<IDBDatabase>((res, rej) => {
+        const q = indexedDB.open(name);
+        q.onsuccess = () => res(q.result);
+        q.onerror = () => rej(q.error);
+      });
+      for (const s of Array.from(db.objectStoreNames)) {
+        const all = await new Promise<unknown[]>((res) => {
+          const q = db.transaction(s).objectStore(s).getAll();
+          q.onsuccess = () => res(q.result);
+        });
+        const t = text(all);
+        if (markers.some((m) => t.includes(m))) hits.push(`${name}/${s}`);
+      }
+      db.close();
+    }
+    const ls = JSON.stringify(localStorage) + JSON.stringify(sessionStorage);
+    if (markers.some((m) => ls.includes(m))) hits.push('web storage');
+    return hits;
+  }, MARKERS);
+}
+
+// FRONTEND.md specifies the accent (#ff6a1a) for white button labels and
+// for the wordmark on the shell colour; both fall below WCAG AA. Those
+// specified pairings are exempt so every other contrast problem still
+// fails the run.
+const isSpecifiedAccent = (summary = '') => /ff6a1a/i.test(summary);
+
+async function axe(page: Page, what: string) {
+  await page.mouse.move(0, 0); // no hover states
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  const bad = r.violations
+    .filter((v) => v.impact === 'critical' || v.impact === 'serious')
+    .map((v) => ({ ...v, nodes: v.id === 'color-contrast' ? v.nodes.filter((n) => !isSpecifiedAccent(n.failureSummary)) : v.nodes }))
+    .filter((v) => v.nodes.length > 0);
+  const report = bad.flatMap((v) => v.nodes.map((n) => `${what}: ${v.id} ${n.target.join(' ')} ${n.failureSummary?.split('\n').slice(1).join(' ') ?? ''}`));
+  expect(report).toEqual([]);
+}
+
+async function createAccount(page: Page, who: { email: string; password: string }, emailPrefilled = false): Promise<string> {
+  if (!emailPrefilled) await page.locator('#ca-email').fill(who.email);
+  await page.locator('#ca-pw').fill(who.password);
+  await page.locator('#ca-pw2').fill(who.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Download Emergency Kit')).toBeVisible({ timeout: 60_000 });
+  const key = (await page.locator('body').innerText()).match(/A3(?:-[0-9A-Z]{6}){5}/)?.[0];
+  expect(key).toBeTruthy();
+  const [kit] = await Promise.all([page.waitForEvent('download'), page.getByText('Download Emergency Kit').click()]);
+  expect(kit.suggestedFilename()).toMatch(/\.pdf$/);
+  const chars = key!.slice(3).replace(/-/g, '');
+  for (const input of await page.getByLabel(/Character \d+ of the Secret Key/).all()) {
+    const n = Number((await input.getAttribute('aria-label'))!.match(/\d+/)![0]);
+    await input.fill(chars[n - 1]!);
+  }
+  await page.getByRole('button', { name: 'Continue to your vault' }).click();
+  return key!;
+}
+
+async function signOut(page: Page, email: string) {
+  await page.getByText(email).last().click();
+  await page.getByRole('menuitem', { name: /Sign out/ }).click();
+  await expect(page.locator('input[type=password]')).toBeVisible({ timeout: 20_000 });
+}
+
+let owner: Watched;
+let ownerSecretKey = '';
+let ownerCtx: BrowserContext;
+
+test.afterAll(async () => {
+  await ownerCtx?.close();
+});
+
+test('first-run setup creates the owner account', async ({ browser }) => {
+  ({ ctx: ownerCtx, w: owner } = await open(browser));
+  const page = owner.page;
+  await page.goto('/');
+  await axe(page, 'setup');
+  await page.locator('#token').fill('e2e-setup-token-0123456789abcdef');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('radio').nth(MODE === 'single' ? 0 : 1).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  ownerSecretKey = await createAccount(page, OWNER);
+  await expect(page.getByText(/vault is empty/i)).toBeVisible({ timeout: 60_000 });
+  await axe(page, 'empty vault');
+});
+
+test('items are encrypted before they leave the browser', async () => {
+  const page = owner.page;
+  await page.locator('button.new').click();
+  await page.locator('#ed-name').fill(MARKER_NAME);
+  await page.locator('#ed-user').fill('marker-user');
+  await page.locator('#ed-pw').fill(MARKER_SECRET);
+  await page.locator('#ed-url').fill('https://bank.example');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('heading', { name: MARKER_NAME })).toBeVisible();
+  await axe(page, 'vault with details');
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('#ed-notes').fill('edited once');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('edited once')).toBeVisible();
+
+  expect(owner.leaks).toEqual([]);
+  expect(await storedPlaintext(page)).toEqual([]);
+});
+
+test('signing out and back in decrypts the vault again', async () => {
+  const page = owner.page;
+  await signOut(page, OWNER.email);
+  await axe(page, 'sign in');
+  await page.locator('input[type=password]').fill(OWNER.password);
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+});
+
+async function newDeviceSignIn(browser: Browser, email: string, password: string) {
+  const { ctx, w } = await open(browser);
+  const page = w.page;
+  await page.goto('/');
+  await page.locator('#email').fill(email);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.locator('#secret-key').fill(ownerSecretKey);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.locator('#password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  return { ctx, w };
+}
+
+test('a new device needs the Secret Key; wrong logins look the same', async ({ browser }) => {
+  const wrong = await newDeviceSignIn(browser, OWNER.email, 'definitely not it');
+  const wrongMsg = wrong.w.page.getByRole('alert');
+  await expect(wrongMsg).toBeVisible({ timeout: 30_000 });
+  const unknown = await newDeviceSignIn(browser, 'nobody@example.test', 'definitely not it');
+  await expect(unknown.w.page.getByRole('alert')).toHaveText((await wrongMsg.innerText()).trim(), { timeout: 30_000 });
+  await wrong.ctx.close();
+  await unknown.ctx.close();
+
+  const ok = await newDeviceSignIn(browser, OWNER.email, OWNER.password);
+  await expect(ok.w.page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  expect(ok.w.errors).toEqual([]);
+  expect(await storedPlaintext(ok.w.page)).toEqual([]);
+  await ok.ctx.close();
+});
+
+test('locking wipes the keys; unlocking needs only the password', async () => {
+  const page = owner.page;
+  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('menuitem', { name: /Lock/ }).click();
+  await expect(page.getByText(/Locked/)).toBeVisible();
+  await expect(page.getByText(MARKER_NAME)).toHaveCount(0);
+  await axe(page, 'unlock');
+  await page.locator('input[type=password]').fill('not the password');
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 });
+  await page.locator('input[type=password]').fill(OWNER.password);
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+});
+
+test('sharing with an invited user', async ({ browser }) => {
+  test.skip(MODE !== 'multi', 'multi-user only');
+  const page = owner.page;
+  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('menuitem', { name: /Settings/ }).click();
+  await page.getByText('Admin', { exact: true }).first().click();
+  await axe(page, 'admin');
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await page.locator('#inv').fill(FRIEND.email);
+  await page.getByRole('button', { name: 'Create invite' }).click();
+  const link = (await page.locator('.link-box').innerText()).trim();
+  expect(link).toContain('invite=');
+  await page.keyboard.press('Escape');
+  await page.getByText('Back to vault').click();
+
+  const { ctx, w: friend } = await open(browser);
+  await friend.page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  await createAccount(friend.page, FRIEND, true);
+  await expect(friend.page.getByText(/vault is empty/i)).toBeVisible({ timeout: 60_000 });
+
+  await page.getByText(MARKER_NAME).first().click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await page.locator('#share-email').fill(FRIEND.email);
+  await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(page.getByText(FRIEND.email, { exact: true })).toBeVisible();
+
+  await friend.page.reload();
+  await friend.page.locator('input[type=password]').fill(FRIEND.password);
+  await friend.page.locator('input[type=password]').press('Enter');
+  await expect(friend.page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  await friend.page.getByText(MARKER_NAME).first().click();
+  await friend.page.getByRole('button', { name: 'Reveal password' }).click();
+  await expect(friend.page.getByText(MARKER_SECRET)).toBeVisible();
+
+  expect(friend.leaks).toEqual([]);
+  expect(await storedPlaintext(friend.page)).toEqual([]);
+  expect(friend.errors).toEqual([]);
+  await ctx.close();
+});
+
+test('no CSP, Trusted Types or script errors anywhere', async () => {
+  expect(owner.leaks).toEqual([]);
+  expect(owner.errors).toEqual([]);
+});
