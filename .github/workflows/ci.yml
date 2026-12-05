@@ -76,6 +76,12 @@ jobs:
         env:
           PASSLATCH_SERVER_BIN: ${{ runner.temp }}/passlatch
       - run: npm run build
+      - name: Browser extension (Chrome and Firefox builds, Mozilla's linter)
+        run: npm run build:extension && npm run lint:extension
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passlatch-extension
+          path: web/dist-extension/*.zip
 
   e2e:
     runs-on: ubuntu-latest
