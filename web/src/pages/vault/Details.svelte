@@ -10,7 +10,7 @@
   import Tile from '../../lib/ui/Tile.svelte';
   import { toast } from '../../lib/ui/toasts.svelte';
   import { isExpired } from '../../lib/vault/filter';
-  import { vault, type AccessEntry } from '../../lib/vault/store.svelte';
+  import { KeyChanged, vault, type AccessEntry } from '../../lib/vault/store.svelte';
   import { folderPath, hostOf, safeHref, type VaultItem } from '../../lib/vault/types';
   import ShareDialog from './ShareDialog.svelte';
   import Modal from '../../lib/ui/Modal.svelte';
@@ -84,9 +84,11 @@
     try {
       await vault.revoke(item, a.userId, rotate);
       access = await vault.accessList(item.id);
-      toast.show(rotate ? 'Access removed and key rotated' : 'Access removed');
-    } catch {
-      toast.show('Could not remove access');
+      // Rotation keeps them out of future changes; what they already saw
+      // they may have kept.
+      toast.show(rotate ? `${a.email} removed and key rotated · change the password on the site too` : 'Access removed', 8000);
+    } catch (err) {
+      toast.show(err instanceof KeyChanged ? `Not removed: ${err.message} (Settings, People)` : 'Could not remove access', 8000);
     }
   }
 </script>
