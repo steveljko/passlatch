@@ -55,9 +55,13 @@ or its backups does not reveal vault contents.**
   server's own pages cannot obtain one. While unlocked, the token and the
   vault keys are kept in the browser's session storage for the extension,
   which is held in memory and never written to disk; locking removes the
-  keys. The extension has no access to web pages: it reads the current
-  tab's address only when its popup is opened, and talks only to the server
-  address it is given permission for. Its code ships inside the extension,
+  keys. The extension has no standing access to web pages: opening
+  its popup lets it read the current tab's address, and pressing Fill lets
+  it fill that tab once (activeTab). It fills only when the page's host is
+  the item's host or a subdomain of it, checked in the popup and again
+  inside the page, only visible fields in the top frame, and never an https
+  item into an http page. It talks only to the server address it is given
+  permission for. Its code ships inside the extension,
   so a compromised server cannot change it, unlike the web app's.
 
 **What we do not protect against**

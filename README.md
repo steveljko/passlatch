@@ -149,8 +149,17 @@ features.
 ## Browser extension
 
 A Chrome and Firefox extension puts your vault in the toolbar: search, copy
-usernames, passwords and one-time codes, and open sites. Items for the site
-in the current tab are listed first. It works with single- and multi-user
+usernames, passwords and one-time codes, open sites, and fill login forms.
+Items for the site in the current tab are listed first, with a **Fill**
+button; Enter fills the first one. `Ctrl+Shift+L` (`⌘⇧L` on a Mac) opens the
+popup, so `Ctrl+Shift+L`, `Enter` signs you in.
+
+Filling happens only when you ask, and only on the site the item is saved
+for (or its subdomains): a look-alike site is never offered the item. It
+fills visible fields only, never hidden ones, never a password saved for
+https into an http page, and only in the page itself, not in embedded
+frames. On a two-step sign-in it fills the email first and the password on
+the next step; on a code step it fills the item's one-time code. It works with single- and multi-user
 servers alike and needs nothing switched on at the server.
 
 ```sh
