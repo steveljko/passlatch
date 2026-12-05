@@ -115,6 +115,7 @@ async function signOut(page: Page, email: string) {
 
 let owner: Watched;
 let ownerSecretKey = '';
+let friendSecretKey = '';
 let ownerCtx: BrowserContext;
 
 test.afterAll(async () => {
@@ -240,12 +241,30 @@ test('sharing with an invited user', async ({ browser }) => {
 
   const { ctx, w: friend } = await open(browser);
   await friend.page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
-  await createAccount(friend.page, FRIEND, true);
+  friendSecretKey = await createAccount(friend.page, FRIEND, true);
   await expect(friend.page.getByText(/vault is empty/i)).toBeVisible({ timeout: 60_000 });
 
   await page.getByText(MARKER_NAME).first().click();
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await page.locator('#share-email').fill(FRIEND.email);
+  await page.getByRole('dialog').getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('Not verified yet')).toBeVisible();
+  await axe(page, 'share with safety number');
+  const ownerSees = await safetyNumberOn(page);
+
+  // The friend sees the same number from their side.
+  await friend.page.getByText(FRIEND.email).last().click();
+  await friend.page.getByRole('menuitem', { name: /Settings/ }).click();
+  await friend.page.getByText('People', { exact: true }).first().click();
+  await friend.page.getByLabel('Their email').fill(OWNER.email);
+  await friend.page.getByRole('button', { name: 'Show number' }).click();
+  expect(await safetyNumberOn(friend.page)).toBe(ownerSees);
+  await friend.page.getByRole('button', { name: /mark as verified/ }).click();
+  await expect(friend.page.getByText('Verified. This is the key')).toBeVisible();
+  await friend.page.getByText('Back to vault').click();
+
+  await page.getByRole('button', { name: /mark as verified/ }).click();
+  await expect(page.getByText('Verified. This is the key')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click();
   await expect(page.getByText(FRIEND.email, { exact: true })).toBeVisible();
 
@@ -259,6 +278,65 @@ test('sharing with an invited user', async ({ browser }) => {
 
   expect(friend.leaks).toEqual([]);
   expect(await storedPlaintext(friend.page)).toEqual([]);
+  expect(friend.errors).toEqual([]);
+  await ctx.close();
+});
+
+async function safetyNumberOn(page: Page): Promise<string> {
+  const label = await page.getByLabel(/^Safety number /).getAttribute('aria-label');
+  expect(label).toMatch(/^Safety number (\d{5} ){7}\d{5}$/);
+  return label!;
+}
+
+test('a changed key blocks sharing until it is verified again', async ({ browser }) => {
+  test.skip(MODE !== 'multi', 'multi-user only');
+  const page = owner.page;
+  // The friend deletes their account and signs up again: a new key pair,
+  // exactly what a server swapping keys would look like.
+  const { ctx, w: friend } = await open(browser);
+  await friend.page.goto('/');
+  await friend.page.locator('#email').fill(FRIEND.email);
+  await friend.page.getByRole('button', { name: 'Continue' }).click();
+  await friend.page.locator('#secret-key').fill(friendSecretKey);
+  await friend.page.getByRole('button', { name: 'Continue' }).click();
+  await friend.page.locator('#password').fill(FRIEND.password);
+  await friend.page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(friend.page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  await friend.page.getByText(FRIEND.email).last().click();
+  await friend.page.getByRole('menuitem', { name: /Settings/ }).click();
+  await friend.page.getByRole('button', { name: 'Delete account' }).click();
+  await friend.page.locator('#dpw').fill(FRIEND.password);
+  await friend.page.locator('#dc').fill('delete');
+  await friend.page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
+  await expect(friend.page.locator('input[type=email], input[type=password]').first()).toBeVisible({ timeout: 30_000 });
+
+  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('menuitem', { name: /Settings/ }).click();
+  await page.getByText('Admin', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await page.locator('#inv').fill(FRIEND.email);
+  await page.getByRole('button', { name: 'Create invite' }).click();
+  const link = (await page.locator('.link-box').innerText()).trim();
+  await page.keyboard.press('Escape');
+  await page.getByText('Back to vault').click();
+  await friend.page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  await createAccount(friend.page, FRIEND, true);
+  await expect(friend.page.getByText(/vault is empty/i)).toBeVisible({ timeout: 60_000 });
+
+  await page.getByText(MARKER_NAME).first().click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await page.locator('#share-email').fill(FRIEND.email);
+  await page.getByRole('dialog').getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Their key has changed' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Share/ })).toBeDisabled();
+  await axe(page, 'changed key warning');
+  await page.getByRole('button', { name: /I compared the new number/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(page.getByText(FRIEND.email, { exact: true })).toBeVisible();
+
+  // Removing them rotates the item key.
+  await page.getByRole('button', { name: `Remove ${FRIEND.email} and rotate the key` }).click();
+  await expect(page.getByText('key rotated').first()).toBeVisible();
   expect(friend.errors).toEqual([]);
   await ctx.close();
 });
