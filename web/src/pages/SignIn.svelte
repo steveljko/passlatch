@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { ApiError } from '../lib/api/client';
   import { WrongCredentials, WrongSecretKey } from '../lib/app/account';
   import { app, NeedSecretKey } from '../lib/app/app.svelte';
@@ -9,8 +8,10 @@
   import Splash from '../lib/ui/Splash.svelte';
 
   type Step = 'email' | 'secret' | 'password' | 'mfa' | 'forgot';
-  let step = $state<Step>('email');
-  let email = $state('');
+  // Start on the right step at once (see app.signInStart): no jump.
+  const start = app.signInStart;
+  let step = $state<Step>(start ? (start.knownDevice ? 'password' : 'secret') : 'email');
+  let email = $state(start?.email ?? '');
   let secret = $state('');
   let password = $state('');
   let error = $state<string | null>(null);
@@ -20,24 +21,11 @@
   let mfaWith = $state<'totp' | 'passkey'>('passkey');
   const hasPasskey = $derived(app.mfaMethods.includes('passkey'));
   const hasTotp = $derived(app.mfaMethods.includes('totp'));
-  let knownDevice = false;
+  let knownDevice = !!start?.knownDevice;
 
   const canSignUp = $derived(!!app.info?.features?.signup);
   const isMock = import.meta.env.MODE === 'mock';
 
-  onMount(async () => {
-    const q = new URLSearchParams(location.search);
-    if (q.get('invite')) {
-      app.screen = 'signup';
-      return;
-    }
-    // Don't overwrite what someone typed while this was loading.
-    const remembered = await app.rememberedEmail();
-    if (remembered && !email && step === 'email') {
-      email = remembered;
-      await toNext();
-    }
-  });
 
   async function toNext() {
     error = null;

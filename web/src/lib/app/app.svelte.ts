@@ -81,7 +81,7 @@ class App {
       const s = await call(api.GET('/session'));
       if (s.mfaRequired) {
         await call(api.POST('/auth/logout')).catch(() => undefined);
-        this.screen = 'signin';
+        await this.#toSignIn();
         return;
       }
       setCsrf(s.csrfToken);
@@ -90,7 +90,7 @@ class App {
       await this.#remember();
       this.screen = 'unlock';
     } catch {
-      this.screen = 'signin';
+      await this.#toSignIn();
     }
   }
 
@@ -288,7 +288,19 @@ class App {
     this.mfaPending = false;
     void this.#cache?.close();
     this.#cache = null;
-    if (this.screen !== 'setup') this.screen = 'signin';
+    if (this.screen !== 'setup') await this.#toSignIn();
+  }
+
+  /** Where sign-in starts: the remembered email, and whether this device
+   *  already holds its Secret Key. Worked out before the screen shows, so
+   *  it opens on the right step instead of jumping there. */
+  signInStart = $state<{ email: string; knownDevice: boolean } | null>(null);
+
+  async #toSignIn(): Promise<void> {
+    const email = await this.rememberedEmail();
+    this.signInStart = email ? { email, knownDevice: !!(await this.secretKeyOnDevice(email)) } : null;
+    // An invite link opens sign-up directly rather than after a sign-in frame.
+    this.screen = typeof location !== 'undefined' && new URLSearchParams(location.search).get('invite') ? 'signup' : 'signin';
   }
 
   // ---- account actions (settings) ----
