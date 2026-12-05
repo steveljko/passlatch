@@ -339,3 +339,11 @@ textarea.input {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Set for two frames while the theme changes (see applyTheme). */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}

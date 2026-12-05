@@ -62,6 +62,10 @@ export function savePrefs(): void {
 export function applyTheme(): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  // Switch every colour at once: otherwise elements with colour transitions
+  // fade while the rest jumps, which flickers.
+  root.classList.add('theme-switching');
   if (prefs.theme === 'auto') delete root.dataset.theme;
   else root.dataset.theme = prefs.theme;
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
 }
