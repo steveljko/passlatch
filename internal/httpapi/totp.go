@@ -83,7 +83,8 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request, p *pri
 	step, err := s.totp.Verify(secret, cleanCode(req.Code))
 	if err != nil {
 		s.limiter.Fail(failKey)
-		writeError(w, http.StatusUnauthorized, "totp_invalid", "that code is not right")
+		// 400, not 401: the session is fine, only the code is wrong.
+		writeError(w, http.StatusBadRequest, "totp_invalid", "that code is not right")
 		return
 	}
 	s.limiter.Succeed(failKey)

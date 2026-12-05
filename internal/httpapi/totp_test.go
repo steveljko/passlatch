@@ -32,7 +32,7 @@ func enableTOTP(t *testing.T, c *testclient.Client) string {
 	if st.SetupToken == "" || len(st.Secret) != 32 || st.URI == "" {
 		t.Fatalf("%+v", st)
 	}
-	if r := c.Do("PUT", "/api/v1/account/totp", map[string]any{"setupToken": st.SetupToken, "code": "000000"}); r.Status != 401 && nowCode(t, st.Secret, 0) != "000000" {
+	if r := c.Do("PUT", "/api/v1/account/totp", map[string]any{"setupToken": st.SetupToken, "code": "000000"}); r.Status != 400 && nowCode(t, st.Secret, 0) != "000000" {
 		t.Fatalf("wrong code accepted: %d", r.Status)
 	}
 	c.Must(204, "PUT", "/api/v1/account/totp", map[string]any{"setupToken": st.SetupToken, "code": nowCode(t, st.Secret, 0)}, nil)

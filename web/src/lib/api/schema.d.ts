@@ -2228,17 +2228,8 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description `setup_expired` */
+                /** @description `setup_expired`, or `totp_invalid` for a wrong code */
                 400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description `totp_invalid` */
-                401: {
                     headers: {
                         [name: string]: unknown;
                     };

@@ -1103,12 +1103,7 @@ paths:
       responses:
         "204": { description: Turned on }
         "400":
-          description: "`setup_expired`"
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "401":
-          description: "`totp_invalid`"
+          description: "`setup_expired`, or `totp_invalid` for a wrong code"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
