@@ -16,6 +16,7 @@ ciphertext it cannot read.
 | your Secret Key | account role and status, timestamps |
 | your vault key or any item key in usable form | item IDs, versions, sizes, created/updated/deleted times |
 | item names, usernames, passwords, URLs, notes, folders, tags | who owns an item and who it is shared with, with which permission |
+| | the domain names of your sites, **only** if you turn on website icons |
 | anything that would let it decrypt a vault | IP addresses and user agents of sessions, the audit log |
 
 Keys are stored only in wrapped (encrypted) form: the vault key wrapped by a
@@ -175,6 +176,7 @@ Every secret accepts a `_FILE` variant (for Docker/Podman secrets):
 | `PASSLATCH_INVITE_TTL` | `168h` | Default invite lifetime. |
 | `PASSLATCH_RATE_LIMIT_BURST` | `30` | Requests per client IP and per account on sign-in, sign-up, setup and invite routes... |
 | `PASSLATCH_RATE_LIMIT_INTERVAL` | `2s` | ...refilled one per interval. Five failed attempts start lockouts of 1s, 2s, 4s, up to 15 minutes. |
+| `PASSLATCH_ICONS` | `true` | Website icon proxy. Users turn icons on per device (off by default); the server then fetches icons for their sites' domains and so learns those names. `false` turns it off for everyone. |
 
 ### Server keys
 
@@ -357,7 +359,5 @@ deploy/              Containerfile, compose.yaml, passlatch.container, Caddyfile
   scripts, `require-trusted-types-for 'script'`) applies to the front end
   too. It allows `'wasm-unsafe-eval'` for the OPAQUE and libsodium
   WebAssembly, and nothing else beyond `'self'`.
-- Website icons are not offered: the server has no icon proxy, and the
-  browser must never fetch icons from third parties.
 
 See [SECURITY.md](SECURITY.md) for the threat model.

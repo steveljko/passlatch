@@ -42,6 +42,21 @@ or its backups does not reveal vault contents.**
 - Metadata analysis: the server sees who has an account, how many items they
   have, their sizes, when they change, who shares with whom, and IP
   addresses.
+- Website icons, when someone turns them on (off by default, per device):
+  the browser then asks the server for the icon of each site's host name,
+  so the server learns which domains are in that vault, though not which
+  item each belongs to. Operators can disable the proxy with
+  `PASSLATCH_ICONS=false`.
+
+**Website icon proxy.** Browsers never contact the sites in a vault; the
+server fetches icons itself. Because it fetches host names supplied by
+users, it is built against server-side request forgery: only HTTPS on
+port 443, only public unicast addresses (checked after DNS resolution on
+every connection, redirects included), no environment proxy, at most three
+redirects, 256 KiB and 10 s limits, and only PNG, ICO, GIF, JPEG and WebP
+recognised by their bytes (never SVG). Icons are served with
+`Content-Security-Policy: default-src 'none'; sandbox`. The host names are
+not logged.
 - Denial of service by locking out an account through repeated failed
   sign-ins (lockouts are capped at 15 minutes).
 - Recovery: no one, including admins, can recover a vault without the master
