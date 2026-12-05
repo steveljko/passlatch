@@ -5,6 +5,7 @@
 import * as opaque from '@serenity-kit/opaque';
 import { b64ToB64url, b64urlToB64 } from '../../crypto/bytes';
 import { uuidv7 } from '../types';
+import { base32Decode, hotp } from '../../crypto/totp';
 
 type J = Record<string, unknown>;
 type Perm = 'owner' | 'edit' | 'read';
@@ -18,6 +19,18 @@ interface MUser {
   record: string;
   km: J;
   creds: { id: string; rawId: string; name: string; createdAt: string; prfWrappedKey?: string }[];
+  totp?: { secret: string; lastStep: number };
+}
+
+const methods = (u: MUser) => [...(u.creds.length ? ['passkey'] : []), ...(u.totp ? ['totp'] : [])];
+
+/** The matching 30-second step within one step of now, or -1. */
+function totpStep(secret: string, code: string): number {
+  const key = base32Decode(secret);
+  if (!key || !/^\d{6}$/.test(code)) return -1;
+  const now = Math.floor(Date.now() / 30_000);
+  for (const step of [now - 1, now, now + 1]) if (hotp({ secret: key, digits: 6, period: 30, algorithm: 'SHA1' }, step) === code) return step;
+  return -1;
 }
 interface MItem {
   id: string;
@@ -75,6 +88,7 @@ function sessionJSON(u: MUser, withKeys: boolean) {
     expiresAt: new Date(Date.now() + 12 * 3600_000).toISOString(),
     authenticatedAt: s.authAt,
     mfaRequired: s.mfa,
+    ...(s.mfa ? { mfaMethods: methods(u) } : {}),
     ...(withKeys && !s.mfa ? { keys: u.km } : {}),
   };
 }
@@ -118,7 +132,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
     case 'GET /server-info':
       return json(200, {
         mode: state.mode, signupPolicy: state.signupPolicy, version: 'mock', minClientVersion: '0.1.0', publicUrl: origin(),
-        features: { sharing: state.mode === 'multi', admin: state.mode === 'multi', invites: state.mode === 'multi', signup: state.mode === 'multi' && state.signupPolicy !== 'closed', webauthn: true, passkeyUnlock: true, totp: false, icons: true },
+        features: { sharing: state.mode === 'multi', admin: state.mode === 'multi', invites: state.mode === 'multi', signup: state.mode === 'multi' && state.signupPolicy !== 'closed', webauthn: true, passkeyUnlock: true, totp: true, icons: true },
         limits: { maxItemSize: 65536, maxItemsPerUser: 10000, maxBatchItems: 500 },
         opaque: { suite: 'ristretto255-SHA512', serverPublicKey: b64urlToB64(opaque.server.getPublicKey(state.serverSetup)), clientIdentity: 'email', serverIdentity: 'none' },
       });
@@ -183,7 +197,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
       if (!u) return err(401, 'login_failed', 'Sign-in failed.');
       const t = now();
       if (state.session && state.session.userId === u.id && !state.session.mfa) state.session.authAt = t;
-      else state.session = { id: uuidv7(), userId: u.id, csrf: uuidv7(), mfa: u.creds.length > 0, createdAt: t, authAt: t, deviceId: String(body.deviceId ?? uuidv7()) };
+      else state.session = { id: uuidv7(), userId: u.id, csrf: uuidv7(), mfa: methods(u).length > 0, createdAt: t, authAt: t, deviceId: String(body.deviceId ?? uuidv7()) };
       audit('auth.login', u.id);
       return json(200, sessionJSON(u, true));
     }
@@ -194,7 +208,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
   const me = s ? state.users.get(s.userId) : undefined;
   if (!s || !me) return err(401, 'unauthorized', 'Not signed in.');
   if (method !== 'GET' && headers.get('X-Passlatch-CSRF') !== s.csrf) return err(403, 'csrf', 'missing or invalid X-Passlatch-CSRF header');
-  const mfaOk = ['GET /session', 'POST /auth/logout', 'POST /webauthn/login/options', 'POST /webauthn/login/finish'];
+  const mfaOk = ['GET /session', 'POST /auth/logout', 'POST /webauthn/login/options', 'POST /webauthn/login/finish', 'POST /auth/totp'];
   if (s.mfa && !mfaOk.includes(route)) return err(401, 'mfa_required', 'Finish signing in with your passkey.');
   const fresh = () => Date.now() - Date.parse(s.authAt) < 5 * 60_000;
   const admin = () => state.mode === 'multi' && me.role === 'admin';
@@ -208,7 +222,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
     case 'GET /account/keys':
       return json(200, me.km);
     case 'GET /account':
-      return json(200, { user: pub(me), mfaEnabled: me.creds.length > 0, updatedAt: me.createdAt });
+      return json(200, { user: pub(me), mfaEnabled: methods(me).length > 0, mfaMethods: methods(me), updatedAt: me.createdAt });
     case 'GET /account/audit':
       return json(200, { events: state.audit.filter((e) => e.userId === me.id || e.targetUserId === me.id).slice(0, 100) });
     case 'POST /account/password/start':
@@ -265,6 +279,34 @@ async function handle(method: string, path: string, query: URLSearchParams, body
       s.authAt = now();
       return json(200, { session: sessionJSON(me, true), credentialId: c.id, prfWrappedKey: c.prfWrappedKey });
     }
+    case 'POST /auth/totp': {
+      const step = me.totp ? totpStep(me.totp.secret, String(body.code ?? '').replace(/\s/g, '')) : -1;
+      if (!me.totp || step <= me.totp.lastStep) return err(401, 'mfa_failed', 'that code is not right');
+      me.totp.lastStep = step;
+      s.mfa = false;
+      s.authAt = now();
+      return json(200, sessionJSON(me, true));
+    }
+    case 'POST /account/totp/setup': {
+      if (!fresh()) return err(401, 'reauth_required', 'Sign in again first.');
+      const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => alpha[b & 31]).join('');
+      const uri = `otpauth://totp/passlatch:${encodeURIComponent(me.email)}?secret=${secret}&issuer=passlatch&algorithm=SHA1&digits=6&period=30`;
+      return json(200, { setupToken: secret, secret, uri }); // the mock's token is the secret itself
+    }
+    case 'PUT /account/totp': {
+      if (!fresh()) return err(401, 'reauth_required', 'Sign in again first.');
+      const secret = String(body.setupToken ?? '');
+      const step = totpStep(secret, String(body.code ?? '').replace(/\s/g, ''));
+      if (step < 0) return err(400, 'totp_invalid', 'that code is not right');
+      me.totp = { secret, lastStep: step };
+      return json(204);
+    }
+    case 'DELETE /account/totp':
+      if (!fresh()) return err(401, 'reauth_required', 'Sign in again first.');
+      if (!me.totp) return err(404, 'not_found', 'Not found.');
+      delete me.totp;
+      return json(204);
     case 'DELETE /webauthn/credentials/:id':
       if (!fresh()) return err(401, 'reauth_required', 'Sign in again first.');
       me.creds = me.creds.filter((c) => c.id !== ids[0]);
@@ -392,7 +434,7 @@ function itemRoutes(route: string, ids: string[], b: J, me: MUser, query: URLSea
 function adminRoutes(route: string, ids: string[], b: J, me: MUser): Response {
   switch (route) {
     case 'GET /admin/users':
-      return json(200, { users: [...state.users.values()].map((u) => ({ ...pub(u), mfaEnabled: u.creds.length > 0 })) });
+      return json(200, { users: [...state.users.values()].map((u) => ({ ...pub(u), mfaEnabled: methods(u).length > 0, mfaMethods: methods(u) })) });
     case 'PATCH /admin/users/:id': {
       const u = state.users.get(ids[0]!);
       if (!u) return err(404, 'not_found', 'Not found.');
@@ -407,7 +449,10 @@ function adminRoutes(route: string, ids: string[], b: J, me: MUser): Response {
       return json(204);
     case 'POST /admin/users/:id/reset-mfa': {
       const u = state.users.get(ids[0]!);
-      if (u) u.creds = [];
+      if (u) {
+        u.creds = [];
+        delete u.totp;
+      }
       return json(204);
     }
     case 'GET /admin/invites':
