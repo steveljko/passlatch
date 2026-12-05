@@ -113,29 +113,31 @@
     <div class="sec-head"><h3>Information</h3><button class="link" onclick={copyAll}>Copy all</button></div>
     <dl>
       {#if d.username}
-        <div class="f"><dt>Username</dt><dd>{d.username}</dd><button class="icon-btn sm" aria-label="Copy username" onclick={() => copyText(d.username!, 'Username copied', false)}><Icon name="copy" size={15} /></button></div>
+        <div class="f"><dt>Username</dt><dd>{d.username}</dd><dd class="act"><button class="icon-btn sm" aria-label="Copy username" onclick={() => copyText(d.username!, 'Username copied', false)}><Icon name="copy" size={15} /></button></dd></div>
       {/if}
       {#if d.password}
         <div class="f pw">
           <dt>Password</dt>
           <dd class="mono">{reveal ? d.password : '••••••••••••'}</dd>
-          <button class="icon-btn sm" aria-label={reveal ? 'Hide password' : 'Reveal password'} onclick={() => (reveal ? (reveal = false) : guard(() => (reveal = true)))}><Icon name={reveal ? 'eye-off' : 'eye'} size={15} /></button>
-          <button class="icon-btn sm" aria-label="Copy password" onclick={() => guard(() => copyText(d.password!, 'Password copied'))}><Icon name="copy" size={15} /></button>
-          <div class="bar"><StrengthBar password={d.password} /></div>
+          <dd class="act">
+            <button class="icon-btn sm" aria-label={reveal ? 'Hide password' : 'Reveal password'} onclick={() => (reveal ? (reveal = false) : guard(() => (reveal = true)))}><Icon name={reveal ? 'eye-off' : 'eye'} size={15} /></button>
+            <button class="icon-btn sm" aria-label="Copy password" onclick={() => guard(() => copyText(d.password!, 'Password copied'))}><Icon name="copy" size={15} /></button>
+          </dd>
+          <dd class="bar"><StrengthBar password={d.password} /></dd>
         </div>
       {/if}
       {#if code}
         <div class="f">
           <dt>One-time code</dt>
           <dd class="mono otp">{code.code.slice(0, Math.ceil(code.code.length / 2))} {code.code.slice(Math.ceil(code.code.length / 2))} <span class="pill countdown">{code.remaining}s</span></dd>
-          <button class="icon-btn sm" aria-label="Copy one-time code" onclick={() => copyText(code.code, 'Code copied')}><Icon name="copy" size={15} /></button>
+          <dd class="act"><button class="icon-btn sm" aria-label="Copy one-time code" onclick={() => copyText(code.code, 'Code copied')}><Icon name="copy" size={15} /></button></dd>
         </div>
       {/if}
       {#if d.url}
-        <div class="f"><dt>Website</dt><dd>{#if href}<a href={href} target="_blank" rel="noopener noreferrer">{d.url}</a>{:else}{d.url}{/if}</dd><button class="icon-btn sm" aria-label="Copy website" onclick={() => copyText(d.url!, 'Website copied', false)}><Icon name="copy" size={15} /></button></div>
+        <div class="f"><dt>Website</dt><dd>{#if href}<a href={href} target="_blank" rel="noopener noreferrer">{d.url}</a>{:else}{d.url}{/if}</dd><dd class="act"><button class="icon-btn sm" aria-label="Copy website" onclick={() => copyText(d.url!, 'Website copied', false)}><Icon name="copy" size={15} /></button></dd></div>
       {/if}
       {#each d.fields ?? [] as fld, i (i)}
-        <div class="f"><dt>{fld.label}</dt><dd class:mono={fld.secret}>{fld.secret ? '••••••' : fld.value}</dd><button class="icon-btn sm" aria-label={`Copy ${fld.label}`} onclick={() => guard(() => copyText(fld.value, `${fld.label} copied`, !!fld.secret))}><Icon name="copy" size={15} /></button></div>
+        <div class="f"><dt>{fld.label}</dt><dd class:mono={fld.secret}>{fld.secret ? '••••••' : fld.value}</dd><dd class="act"><button class="icon-btn sm" aria-label={`Copy ${fld.label}`} onclick={() => guard(() => copyText(fld.value, `${fld.label} copied`, !!fld.secret))}><Icon name="copy" size={15} /></button></dd></div>
       {/each}
       {#if item.permission === 'owner'}<div class="f"><dt>Folder</dt><dd>{folder || 'No folder'}</dd></div>{/if}
       {#if app.multi}<div class="f"><dt>Owner</dt><dd>{owner}</dd></div>{/if}
@@ -297,7 +299,12 @@
   dd a {
     color: var(--text);
   }
-  .bar {
+  dd.act {
+    flex: none;
+    display: flex;
+  }
+  dd.bar {
+    flex: none;
     flex-basis: 100%;
     padding: 2px 8px 4px 104px;
   }
