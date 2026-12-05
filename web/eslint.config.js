@@ -26,4 +26,6 @@ export default ts.config(
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: ts.parser, extraFileExtensions: ['.svelte'] } },
   },
+  // TypeScript already checks names; no-undef misreads DOM types.
+  { files: ['**/*.ts', '**/*.svelte'], rules: { 'no-undef': 'off' } },
 );
