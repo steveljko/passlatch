@@ -13,7 +13,7 @@
     try {
       await session.unlock(password);
     } catch (err) {
-      if (!(err instanceof NeedSecretKey)) error = message(err);
+      if (!(err instanceof NeedSecretKey)) error = await message(err);
     } finally {
       busy = false;
       password = '';

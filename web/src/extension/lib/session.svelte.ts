@@ -10,10 +10,10 @@ import { keys } from '../../lib/crypto/session';
 import { vault } from '../../lib/vault/store.svelte';
 import { deviceName, ext } from './browser';
 import type { Message, SessionState } from './messages';
-import { loadSettings } from './settings';
+import { loadSettings, originPattern } from './settings';
 import { setServer, setToken } from './transport';
 
-export type Status = 'loading' | 'setup' | 'signin' | 'mfa' | 'secret' | 'locked' | 'open';
+export type Status = 'loading' | 'setup' | 'permission' | 'signin' | 'mfa' | 'secret' | 'locked' | 'open';
 
 /** Shown when a sign-in needs the Secret Key and this browser has none. */
 export class NeedSecretKey extends Error {}
@@ -50,6 +50,45 @@ class ExtSession {
       return;
     }
     setServer(settings.server);
+    if (!(await this.hasPermission())) {
+      this.status = 'permission';
+      return;
+    }
+    await this.#resume();
+  }
+
+  /** Whether the browser still lets the extension talk to the server. */
+  hasPermission(): Promise<boolean> {
+    return ext.permissions.contains({ origins: [originPattern(this.server)] }).catch(() => false);
+  }
+
+  /** Ask again; must run straight from a click. */
+  requestPermission(): Promise<boolean> {
+    return ext.permissions.request({ origins: [originPattern(this.server)] }).then(
+      async (ok) => {
+        if (ok) await this.#resume();
+        return ok;
+      },
+      () => false,
+    );
+  }
+
+  /**
+   * After a request failed without an answer: find out why, in words. Asks
+   * the server's public info page, which needs no sign-in.
+   */
+  async diagnose(): Promise<string> {
+    if (!(await this.hasPermission())) {
+      this.status = 'permission';
+      return `The extension is no longer allowed to reach ${this.server}. Allow it again below.`;
+    }
+    const r = await fetch(this.server + '/api/v1/server-info', { credentials: 'omit', cache: 'no-store' }).catch((e: unknown) => e);
+    if (r instanceof Response && r.ok) return `${this.server} answers, but this request failed. Try again; if it keeps failing, reload the extension.`;
+    if (r instanceof Response) return `${this.server} answered with an error (${r.status}). Is that the passlatch server?`;
+    return `Cannot reach ${this.server}. Check that the server is running and that this computer can reach it (the address is under Settings).`;
+  }
+
+  async #resume(): Promise<void> {
     on('unauthorized', () => void this.#ended());
     ext.storage.onChanged.addListener((changes, area) => {
       // The background locks by removing the keys (auto-lock, screen lock).

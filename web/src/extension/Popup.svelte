@@ -11,6 +11,9 @@
   onMount(() => void session.init());
 
   const settings = () => void ext.runtime.openOptionsPage().then(() => window.close());
+  let denied = $state(false);
+  // Straight from the click: browsers only show the prompt for a user action.
+  const allow = () => void session.requestPermission().then((ok) => (denied = !ok));
   const openVault = () => void ext.tabs.create({ url: session.server + '/' }).then(() => window.close());
 </script>
 
@@ -36,6 +39,13 @@
         <h1 class="display">Connect your server</h1>
         <p class="muted">Tell the extension where your passlatch server is, for example http://192.168.1.20:8080.</p>
         <button class="btn btn-primary" onclick={settings}>Set up</button>
+      </div>
+    {:else if session.status === 'permission'}
+      <div class="pad">
+        <h1 class="display">Allow access to your server</h1>
+        <p class="muted">The browser no longer lets the extension talk to {session.server}. This happens after the extension is reloaded or updated, and in Firefox after a restart.</p>
+        <button class="btn btn-primary" onclick={allow}>Allow</button>
+        {#if denied}<p class="error-text" role="alert">Without it the extension cannot reach your vault. You can change the address under Settings.</p>{/if}
       </div>
     {:else if session.status === 'locked'}
       <Unlock />

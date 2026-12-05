@@ -11,7 +11,7 @@ export async function fillAndClose(item: VaultItem): Promise<void> {
   try {
     r = await fill(item);
   } catch (err) {
-    toast.show(/Cannot access|Missing host permission|cannot be scripted/i.test(String(err)) ? 'The extension cannot fill this page.' : message(err), 5000);
+    toast.show(/Cannot access|Missing host permission|cannot be scripted/i.test(String(err)) ? 'The extension cannot fill this page.' : await message(err), 5000);
     return;
   }
   if (!r.ok) {
