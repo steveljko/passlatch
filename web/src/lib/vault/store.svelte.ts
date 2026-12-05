@@ -4,11 +4,12 @@
 import { api, ApiError, call, type ApiItem } from '../api/client';
 import { fromBase64, toBase64 } from '../crypto/bytes';
 import { decryptItem, encryptItem } from '../crypto/items';
-import { decodePublicBundle, generateItemKey, wrapItemKey } from '../crypto/keys';
+import { keyId, safetyNumber } from '../crypto/fingerprint';
+import { decodePublicBundle, generateItemKey, publicKeysOf, wrapItemKey, type PublicKeys } from '../crypto/keys';
 import { keys } from '../crypto/session';
 import { sealItemKeyFor, unwrapItemKey } from '../crypto/sharing';
 import { VaultCache } from './cache';
-import { emptyMeta, folderSubtree, uuidv7, type AnyItemData, type Folder, type ItemData, type MetaData, type Permission, type VaultItem } from './types';
+import { emptyMeta, folderSubtree, uuidv7, type AnyItemData, type Contact, type Folder, type ItemData, type MetaData, type Permission, type VaultItem } from './types';
 
 export class ConflictError extends Error {
   constructor(
@@ -292,17 +293,58 @@ class Vault {
     return call(api.POST('/users/lookup', { body: { email } }));
   }
 
+  /**
+   * Someone to share with: their key as the server gives it, the safety
+   * number to compare with them, and how it relates to the key pinned for
+   * them: 'new' (never shared with), 'unverified' (pinned on first use),
+   * 'verified', or 'changed' (the server now gives a different key).
+   */
+  async peer(email: string): Promise<Peer> {
+    // Everything below uses the email that was asked for, never one the
+    // server sends back.
+    email = email.trim().toLowerCase();
+    const u = await this.lookup(email);
+    if (u.email?.toLowerCase() !== email) throw new Error('The server answered for a different person. Not sharing.');
+    const pub = decodePublicBundle(fromBase64(u.publicKey!));
+    const id = keyId(pub);
+    const pinned = this.meta.contacts?.[email];
+    const status: PeerStatus = !pinned ? 'new' : pinned.keyId !== id ? 'changed' : pinned.verified ? 'verified' : 'unverified';
+    const me = keys.privateKeys();
+    const safety = me ? safetyNumber({ email: this.#email, pub: publicKeysOf(me) }, { email, pub }) : [];
+    return { userId: u.userId!, email, pub, keyId: id, status, safety };
+  }
+
+  /** Pin a person's current key; verified after comparing the safety number. */
+  async pin(p: Peer, verified: boolean): Promise<void> {
+    const contact: Contact = { email: p.email, userId: p.userId, keyId: p.keyId, verified, at: new Date().toISOString() };
+    await this.saveMeta({ ...this.meta, contacts: { ...this.meta.contacts, [p.email.toLowerCase()]: contact } });
+    p.status = verified ? 'verified' : 'unverified';
+  }
+
+  async unpin(email: string): Promise<void> {
+    const { [email.toLowerCase()]: _gone, ...rest } = this.meta.contacts ?? {};
+    void _gone;
+    await this.saveMeta({ ...this.meta, contacts: rest });
+  }
+
+  /** The key to encrypt for: refuses a key that changed since it was pinned. */
+  async #keyFor(email: string): Promise<{ userId: string; pub: PublicKeys }> {
+    const p = await this.peer(email);
+    if (p.status === 'changed') throw new KeyChanged(p);
+    if (p.status === 'new') await this.pin(p, false); // trust on first use
+    return p;
+  }
+
   async accessList(id: string): Promise<AccessEntry[]> {
     const r = await call(api.GET('/items/{id}/access', { params: { path: { id } } }));
     return (r.access ?? []).map((a) => ({ userId: a.userId!, email: a.email ?? '', permission: a.permission! }));
   }
 
   async share(item: VaultItem, email: string, permission: 'edit' | 'read'): Promise<void> {
-    const user = await this.lookup(email);
-    const pub = decodePublicBundle(fromBase64(user.publicKey!));
+    const { userId, pub } = await this.#keyFor(email);
     const row = this.#rows.get(item.id)!;
     const wrapped = sealItemKeyFor(pub, this.#itemKey(row), item.id);
-    await call(api.POST('/items/{id}/access', { params: { path: { id: item.id } }, body: { userId: user.userId!, wrappedItemKey: toBase64(wrapped), permission } }));
+    await call(api.POST('/items/{id}/access', { params: { path: { id: item.id } }, body: { userId, wrappedItemKey: toBase64(wrapped), permission } }));
     if (!item.data.ownerEmail) await this.update(item.id, item.version, { ...item.data, ownerEmail: this.#email }).catch(() => undefined);
   }
 
@@ -325,8 +367,7 @@ class Vault {
     const newKey = generateItemKey();
     const access: { userId: string; permission: Permission; wrappedItemKey: string }[] = [{ userId: this.#userId, permission: 'owner', wrappedItemKey: toBase64(wrapItemKey(keys.vaultKey(), newKey, item.id)) }];
     for (const a of keep) {
-      const u = await this.lookup(a.email);
-      const pub = decodePublicBundle(fromBase64(u.publicKey!));
+      const { pub } = await this.#keyFor(a.email); // a swapped key would get the new item key
       access.push({ userId: a.userId, permission: a.permission, wrappedItemKey: toBase64(sealItemKeyFor(pub, newKey, item.id)) });
     }
     const { ciphertext, nonce } = encryptItem(newKey, item.id, item.version + 1, item.data);
@@ -357,3 +398,22 @@ class Vault {
 }
 
 export const vault = new Vault();
+
+export type PeerStatus = 'new' | 'unverified' | 'verified' | 'changed';
+
+export interface Peer {
+  userId: string;
+  email: string;
+  pub: PublicKeys;
+  keyId: string;
+  status: PeerStatus;
+  /** 8 groups of 5 digits; the same on their side. */
+  safety: string[];
+}
+
+/** The server gave a different key for someone than the one pinned for them. */
+export class KeyChanged extends Error {
+  constructor(readonly peer: Peer) {
+    super(`${peer.email}'s key has changed. Compare the safety number with them before sharing.`);
+  }
+}

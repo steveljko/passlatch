@@ -45,6 +45,19 @@ export interface MetaData {
   displayName?: string;
   folders: Folder[];
   favorites: string[];
+  /** Pinned sharing keys of other people, by email (see crypto/fingerprint).
+   *  By email, not user ID: a server could pair an email with a new ID. */
+  contacts?: Record<string, Contact>;
+}
+
+export interface Contact {
+  email: string;
+  userId: string;
+  /** keyId of the public key first seen or last verified. */
+  keyId: string;
+  /** True once the safety number was compared with them. */
+  verified: boolean;
+  at: string;
 }
 
 export type AnyItemData = ItemData | MetaData;
