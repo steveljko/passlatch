@@ -15,7 +15,11 @@
   let password = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
-  let afterMfa = $state(false); // Secret Key asked for after the passkey step
+  let afterMfa = $state(false); // Secret Key asked for after the second factor
+  let code = $state('');
+  let mfaWith = $state<'totp' | 'passkey'>('passkey');
+  const hasPasskey = $derived(app.mfaMethods.includes('passkey'));
+  const hasTotp = $derived(app.mfaMethods.includes('totp'));
   let knownDevice = false;
 
   const canSignUp = $derived(!!app.info?.features?.signup);
@@ -59,16 +63,27 @@
       step = 'password';
       return;
     }
+    if (step === 'mfa') return mfaWith === 'totp' ? totp() : undefined;
     if (step === 'password') {
       const p = secret ? parseSecretKey(secret) : null;
       return run(async () => {
         const r = await app.signIn(email, password, p?.ok ? p.key : null);
         if (r === 'mfa') {
           step = 'mfa';
-          await passkey();
+          code = '';
+          // An authenticator code is typed here; a passkey prompt opens at once.
+          mfaWith = app.mfaMethods.includes('totp') ? 'totp' : 'passkey';
+          if (mfaWith === 'passkey') await passkey();
         }
       });
     }
+  }
+
+  async function totp() {
+    const c = code.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(c)) return void (error = 'Enter the six-digit code from your authenticator app.');
+    await run(() => app.completeTotp(c));
+    if (error) code = '';
   }
 
   async function passkey() {
@@ -90,7 +105,8 @@
         afterMfa = step === 'mfa' || afterMfa;
         step = 'secret';
         error = 'That Secret Key doesn’t belong to this account. Check your Emergency Kit.';
-      } else if (err instanceof ApiError && err.status === 429) error = 'Too many attempts. Wait a moment and try again.';
+      } else if (err instanceof ApiError && err.code === 'mfa_failed' && mfaWith === 'totp') error = 'That code isn’t right or was already used. Wait for the next one and try again.';
+      else if (err instanceof ApiError && err.status === 429) error = 'Too many attempts. Wait a moment and try again.';
       else if (err instanceof ApiError && err.isNetwork) error = 'Can’t reach the server. Check your connection.';
       else if (err instanceof DOMException) error = 'The passkey prompt was closed. Try again when you’re ready.';
       else error = err instanceof Error ? err.message : 'Sign-in failed.';
@@ -123,7 +139,7 @@
     </div>
   </Splash>
 {:else}
-  <Splash wordmark title="Sign in" lede={step === 'mfa' ? 'Confirm it’s you with your passkey or security key.' : 'Your vault is decrypted on this device. The server never sees your master password.'}>
+  <Splash wordmark title="Sign in" lede={step === 'mfa' ? (mfaWith === 'totp' ? 'Enter the code from your authenticator app.' : 'Confirm it’s you with your passkey or security key.') : 'Your vault is decrypted on this device. The server never sees your master password.'}>
     <form class="card" onsubmit={submit} novalidate>
       {#if step === 'email'}
         <label class="label" for="email">Email</label>
@@ -147,19 +163,27 @@
         <input id="password" class="input" type="password" autocomplete="current-password" bind:value={password} use:focus required />
       {/if}
 
-      {#if step === 'mfa'}
+      {#if step === 'mfa' && mfaWith === 'totp'}
+        <label class="label" for="totp">Authentication code</label>
+        <input id="totp" class="input mono code" bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" use:focus aria-invalid={!!error} />
+      {:else if step === 'mfa'}
         <button type="button" class="btn btn-primary btn-lg" disabled={busy} onclick={passkey}><Icon name="fingerprint" /> Use passkey or security key</button>
       {/if}
 
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
-      {#if step !== 'mfa'}
+      {#if step !== 'mfa' || mfaWith === 'totp'}
         <button class="btn btn-primary btn-lg" type="submit" disabled={busy}>
-          {busy ? 'Unlocking…' : step === 'password' ? 'Sign in' : 'Continue'}
+          {busy ? 'Unlocking…' : step === 'password' ? 'Sign in' : step === 'mfa' ? 'Verify' : 'Continue'}
         </button>
       {/if}
 
       <div class="links">
+        {#if step === 'mfa' && hasPasskey && hasTotp}
+          <button type="button" class="link" onclick={() => ((error = null), mfaWith === 'totp' ? ((mfaWith = 'passkey'), passkey()) : (mfaWith = 'totp'))}>
+            {mfaWith === 'totp' ? 'Use a passkey instead' : 'Use an authenticator code instead'}
+          </button>
+        {/if}
         {#if step === 'password'}<button type="button" class="link" onclick={() => (step = 'forgot')}>Forgot master password?</button>{/if}
         {#if canSignUp && step === 'email'}<button type="button" class="link" onclick={() => (app.screen = 'signup')}>Create an account</button>{/if}
       </div>
@@ -188,6 +212,11 @@
     justify-content: space-between;
     align-items: center;
     font-size: 13px;
+  }
+  .code {
+    font-size: 20px;
+    letter-spacing: 0.2em;
+    text-align: center;
   }
   .hint {
     font-size: 12px;

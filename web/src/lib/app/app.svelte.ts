@@ -40,6 +40,8 @@ class App {
   info = $state.raw<ServerInfo | null>(null);
   user = $state.raw<User | null>(null);
   mfaPending = $state(false);
+  /** Second factors offered for the pending sign-in: 'passkey', 'totp'. */
+  mfaMethods = $state<string[]>([]);
   /** Just created the account: the vault shows a welcome with import and passkey. */
   welcome = $state(false);
   /** The wrapped key bundle (ciphertext, same as the server holds). */
@@ -137,6 +139,7 @@ class App {
     this.#pending = { email, password, secretKey, session };
     if (session.mfaRequired) {
       this.mfaPending = true;
+      this.mfaMethods = session.mfaMethods?.length ? session.mfaMethods : ['passkey'];
       return 'mfa';
     }
     await this.#finishSignIn(session, null);
@@ -155,6 +158,15 @@ class App {
     const prf = prfOutput(cred);
     const rawId = toBase64url(new Uint8Array(cred.rawId));
     await this.#finishSignIn(r.session, prf ? { prf, rawId, prfWrappedKey: r.prfWrappedKey ?? null } : null);
+  }
+
+  /** Step 2: a code from an authenticator app. */
+  async completeTotp(code: string): Promise<void> {
+    if (!this.#pending) throw new Error('nothing to complete');
+    const session = await call(api.POST('/auth/totp', { body: { code } }));
+    setCsrf(session.csrfToken);
+    this.#pending.session = session;
+    await this.#finishSignIn(session, null);
   }
 
   /** Called with the Secret Key after NeedSecretKey. */
@@ -339,6 +351,21 @@ class App {
       wipe(prf);
     }
     return { prf: !!prfWrappedKey };
+  }
+
+  /** Authenticator app setup: a fresh login, then a new secret to scan. */
+  async startTotpSetup(password: string) {
+    await this.reauth(password);
+    return call(api.POST('/account/totp/setup'));
+  }
+
+  async confirmTotp(setupToken: string, code: string): Promise<void> {
+    await call(api.PUT('/account/totp', { body: { setupToken, code } }));
+  }
+
+  async disableTotp(password: string): Promise<void> {
+    await this.reauth(password);
+    await call(api.DELETE('/account/totp'));
   }
 
   async removePasskey(id: string, password: string): Promise<void> {
