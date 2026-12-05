@@ -185,10 +185,13 @@ func TestSecurityHeadersAndCookie(t *testing.T) {
 			}
 		}
 		csp := r.Header.Get("Content-Security-Policy")
-		for _, want := range []string{"default-src 'self'", "frame-ancestors 'none'", "require-trusted-types-for 'script'"} {
+		for _, want := range []string{"default-src 'self'", "script-src 'self' 'wasm-unsafe-eval';", "frame-ancestors 'none'", "require-trusted-types-for 'script'"} {
 			if !strings.Contains(csp, want) {
 				t.Errorf("CSP missing %q", want)
 			}
+		}
+		if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "'unsafe-eval'") {
+			t.Errorf("CSP must not allow inline code or eval: %s", csp)
 		}
 		if r.Header.Get("Access-Control-Allow-Origin") != "" {
 			t.Error("CORS must be off by default")
