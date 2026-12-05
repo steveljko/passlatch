@@ -1,0 +1,359 @@
+// The vault store: decrypted items in memory (runes), synced with
+// GET /items?since=, encrypted on save and decrypted on load. Item keys
+// live in crypto/session, never here. lock() drops everything.
+import { api, ApiError, call, type ApiItem } from '../api/client';
+import { fromBase64, toBase64 } from '../crypto/bytes';
+import { decryptItem, encryptItem } from '../crypto/items';
+import { decodePublicBundle, generateItemKey, wrapItemKey } from '../crypto/keys';
+import { keys } from '../crypto/session';
+import { sealItemKeyFor, unwrapItemKey } from '../crypto/sharing';
+import { VaultCache } from './cache';
+import { emptyMeta, folderSubtree, uuidv7, type AnyItemData, type Folder, type ItemData, type MetaData, type Permission, type VaultItem } from './types';
+
+export class ConflictError extends Error {
+  constructor(
+    readonly mine: ItemData,
+    readonly theirs: VaultItem | null,
+  ) {
+    super('This item was changed somewhere else.');
+    this.name = 'ConflictError';
+  }
+}
+
+export interface AccessEntry {
+  userId: string;
+  email: string;
+  permission: Permission;
+}
+
+const SYNC_EVERY_MS = 30_000;
+
+class Vault {
+  items = $state.raw<VaultItem[]>([]);
+  meta = $state.raw<MetaData>(emptyMeta());
+  ready = $state(false);
+  syncing = $state(false);
+  offline = $state(false);
+  /** Items that failed to decrypt (shown as a warning, never silently dropped). */
+  unreadable = $state(0);
+
+  #userId = '';
+  #email = '';
+  #cache: VaultCache | null = null;
+  #rows = new Map<string, ApiItem>();
+  #meta: { id: string; version: number } | null = null;
+  #cursor: string | null = null;
+  #timer: ReturnType<typeof setInterval> | null = null;
+  #syncing: Promise<void> | null = null;
+
+  constructor() {
+    keys.onLock(() => this.clear());
+  }
+
+  get email(): string {
+    return this.#email;
+  }
+
+  /** Open the vault for a signed-in, unlocked account. */
+  async open(userId: string, email: string, opts: { offlineCache?: boolean } = {}): Promise<void> {
+    this.clear();
+    this.#userId = userId;
+    this.#email = email;
+    if (opts.offlineCache !== false && typeof indexedDB !== 'undefined') {
+      this.#cache = new VaultCache(userId);
+      const rows = await this.#cache.items().catch(() => []);
+      this.#cursor = (await this.#cache.get<string>('cursor').catch(() => undefined)) ?? null;
+      for (const r of rows) this.#rows.set(r.id, r);
+      this.#rebuild();
+      if (rows.length) this.ready = true;
+    }
+    await this.sync().catch(() => undefined);
+    this.ready = true;
+    this.#timer = setInterval(() => void this.sync().catch(() => undefined), SYNC_EVERY_MS);
+  }
+
+  sync(): Promise<void> {
+    return (this.#syncing ??= this.#sync().finally(() => (this.#syncing = null)));
+  }
+
+  async #sync(): Promise<void> {
+    if (!keys.unlocked) return;
+    this.syncing = true;
+    try {
+      const res = await call(api.GET('/items', { params: { query: this.#cursor ? { since: this.#cursor } : {} } }));
+      this.offline = false;
+      if (!keys.unlocked) return;
+      if (res.reset) this.#rows.clear();
+      for (const id of res.removed) this.#forget(id);
+      const live: ApiItem[] = [];
+      const gone: string[] = [...res.removed];
+      for (const it of res.items) {
+        if (it.deletedAt) {
+          this.#forget(it.id);
+          gone.push(it.id);
+        } else {
+          this.#rows.set(it.id, it);
+          live.push(it);
+        }
+      }
+      this.#cursor = res.cursor;
+      this.#rebuild();
+      await this.#cache?.apply(live, gone, res.cursor, res.reset).catch(() => undefined);
+    } catch (err) {
+      if (err instanceof ApiError && err.isNetwork) this.offline = true;
+      throw err;
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  #forget(id: string): void {
+    this.#rows.delete(id);
+    keys.dropItemKey(id);
+  }
+
+  #itemKey(row: ApiItem): Uint8Array {
+    let k = keys.itemKey(row.id);
+    if (!k) {
+      k = unwrapItemKey(keys.vaultKey(), keys.privateKeys(), fromBase64(row.wrappedItemKey), row.id);
+      keys.setItemKey(row.id, k);
+    }
+    return k;
+  }
+
+  #decrypt(row: ApiItem): AnyItemData {
+    return decryptItem<AnyItemData>(this.#itemKey(row), row.id, row.version, fromBase64(row.nonce), fromBase64(row.ciphertext));
+  }
+
+  /** Re-derive the decrypted view from the ciphertext rows. */
+  #rebuild(): void {
+    if (!keys.unlocked) return;
+    const items: VaultItem[] = [];
+    let meta: MetaData | null = null;
+    let unreadable = 0;
+    this.#meta = null;
+    const prev = new Map(this.items.map((i) => [i.id, i]));
+    for (const row of this.#rows.values()) {
+      const old = prev.get(row.id);
+      if (old && old.version === row.version && old.permission === row.permission) {
+        items.push(old);
+        continue;
+      }
+      try {
+        const d = this.#decrypt(row);
+        if (d.kind === 'meta') {
+          if (row.permission === 'owner' && (!this.#meta || row.version > this.#meta.version)) {
+            meta = d;
+            this.#meta = { id: row.id, version: row.version };
+          }
+          continue;
+        }
+        items.push(this.#view(row, d));
+      } catch {
+        unreadable++;
+      }
+    }
+    this.items = items;
+    this.meta = meta ?? emptyMeta();
+    this.unreadable = unreadable;
+  }
+
+  #view(row: ApiItem, data: ItemData): VaultItem {
+    return { id: row.id, ownerId: row.ownerId, version: row.version, permission: row.permission, createdAt: row.createdAt, updatedAt: row.updatedAt, data };
+  }
+
+  #store(row: ApiItem): void {
+    this.#rows.set(row.id, row);
+    void this.#cache?.apply([row], [], this.#cursor ?? '0', false).catch(() => undefined);
+    this.#rebuild();
+  }
+
+  get(id: string): VaultItem | undefined {
+    return this.items.find((i) => i.id === id);
+  }
+
+  async create(data: ItemData | MetaData): Promise<string> {
+    const id = uuidv7();
+    const itemKey = generateItemKey();
+    const { ciphertext, nonce } = encryptItem(itemKey, id, 1, data);
+    const row = await call(
+      api.POST('/items', { body: { id, ciphertext: toBase64(ciphertext), nonce: toBase64(nonce), wrappedItemKey: toBase64(wrapItemKey(keys.vaultKey(), itemKey, id)) } }),
+    );
+    keys.setItemKey(id, itemKey);
+    this.#store(row);
+    return id;
+  }
+
+  /** Import: many items in one all-or-nothing request per batch. */
+  async createMany(list: ItemData[], batchSize = 500): Promise<number> {
+    let n = 0;
+    for (let i = 0; i < list.length; i += batchSize) {
+      const prepared = list.slice(i, i + batchSize).map((data) => {
+        const id = uuidv7();
+        const itemKey = generateItemKey();
+        const { ciphertext, nonce } = encryptItem(itemKey, id, 1, data);
+        return { id, itemKey, body: { id, ciphertext: toBase64(ciphertext), nonce: toBase64(nonce), wrappedItemKey: toBase64(wrapItemKey(keys.vaultKey(), itemKey, id)) } };
+      });
+      const res = await call(api.POST('/items/batch', { body: { items: prepared.map((p) => p.body) } }));
+      prepared.forEach((p) => keys.setItemKey(p.id, p.itemKey));
+      for (const row of res.items ?? []) this.#rows.set(row.id, row);
+      await this.#cache?.apply(res.items ?? [], [], this.#cursor ?? '0', false).catch(() => undefined);
+      n += prepared.length;
+    }
+    this.#rebuild();
+    return n;
+  }
+
+  /** Save new contents on top of `baseVersion`. Throws ConflictError on 409. */
+  async update(id: string, baseVersion: number, data: ItemData | MetaData): Promise<void> {
+    const row = this.#rows.get(id);
+    if (!row) throw new Error('unknown item');
+    const { ciphertext, nonce } = encryptItem(this.#itemKey(row), id, baseVersion + 1, data);
+    try {
+      const updated = await call(api.PUT('/items/{id}', { params: { path: { id } }, body: { version: baseVersion, ciphertext: toBase64(ciphertext), nonce: toBase64(nonce) } }));
+      this.#store(updated);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && data.kind === 'login') {
+        throw new ConflictError(data, await this.#fetchOne(id));
+      }
+      throw err;
+    }
+  }
+
+  async #fetchOne(id: string): Promise<VaultItem | null> {
+    try {
+      const row = await call(api.GET('/items/{id}', { params: { path: { id } } }));
+      this.#store(row);
+      return this.get(id) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async remove(item: VaultItem): Promise<void> {
+    await call(api.DELETE('/items/{id}', { params: { path: { id: item.id }, query: { version: item.version } } }));
+    this.#forget(item.id);
+    void this.#cache?.apply([], [item.id], this.#cursor ?? '0', false).catch(() => undefined);
+    await this.saveMeta({ ...this.meta, favorites: this.meta.favorites.filter((f) => f !== item.id) }).catch(() => undefined);
+    this.#rebuild();
+  }
+
+  async saveMeta(next: MetaData): Promise<void> {
+    if (JSON.stringify(next) === JSON.stringify(this.meta) && this.#meta) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (this.#meta) await this.update(this.#meta.id, this.#meta.version, next);
+        else await this.create(next);
+        return;
+      } catch (err) {
+        // Another device changed the meta item: take its version and retry once.
+        if (!(err instanceof ApiError && err.status === 409) || attempt > 0) throw err;
+        await this.sync();
+      }
+    }
+  }
+
+  isFavorite(id: string): boolean {
+    return this.meta.favorites.includes(id);
+  }
+
+  async toggleFavorite(id: string): Promise<void> {
+    const favs = this.isFavorite(id) ? this.meta.favorites.filter((f) => f !== id) : [...this.meta.favorites, id];
+    await this.saveMeta({ ...this.meta, favorites: favs });
+  }
+
+  async addFolder(name: string, parentId: string | null): Promise<Folder> {
+    const f: Folder = { id: uuidv7(), name: name.trim() || 'New folder', parentId };
+    await this.saveMeta({ ...this.meta, folders: [...this.meta.folders, f] });
+    return f;
+  }
+
+  async renameFolder(id: string, name: string): Promise<void> {
+    await this.saveMeta({ ...this.meta, folders: this.meta.folders.map((f) => (f.id === id ? { ...f, name: name.trim() || f.name } : f)) });
+  }
+
+  /** Delete a folder and its subfolders; their items move to no folder. */
+  async deleteFolder(id: string): Promise<void> {
+    const gone = folderSubtree(this.meta.folders, id);
+    for (const it of this.items) if (it.permission !== 'read' && it.data.folderId && gone.has(it.data.folderId)) await this.update(it.id, it.version, { ...it.data, folderId: null });
+    await this.saveMeta({ ...this.meta, folders: this.meta.folders.filter((f) => !gone.has(f.id)) });
+  }
+
+  async moveToFolder(ids: string[], folderId: string | null): Promise<void> {
+    for (const id of ids) {
+      const it = this.get(id);
+      if (it && it.permission !== 'read' && (it.data.folderId ?? null) !== folderId) await this.update(it.id, it.version, { ...it.data, folderId });
+    }
+  }
+
+  // ---- sharing (multi-user servers) ----
+
+  async lookup(email: string) {
+    return call(api.POST('/users/lookup', { body: { email } }));
+  }
+
+  async accessList(id: string): Promise<AccessEntry[]> {
+    const r = await call(api.GET('/items/{id}/access', { params: { path: { id } } }));
+    return (r.access ?? []).map((a) => ({ userId: a.userId!, email: a.email ?? '', permission: a.permission! }));
+  }
+
+  async share(item: VaultItem, email: string, permission: 'edit' | 'read'): Promise<void> {
+    const user = await this.lookup(email);
+    const pub = decodePublicBundle(fromBase64(user.publicKey!));
+    const row = this.#rows.get(item.id)!;
+    const wrapped = sealItemKeyFor(pub, this.#itemKey(row), item.id);
+    await call(api.POST('/items/{id}/access', { params: { path: { id: item.id } }, body: { userId: user.userId!, wrappedItemKey: toBase64(wrapped), permission } }));
+    if (!item.data.ownerEmail) await this.update(item.id, item.version, { ...item.data, ownerEmail: this.#email }).catch(() => undefined);
+  }
+
+  async setPermission(id: string, userId: string, permission: 'edit' | 'read'): Promise<void> {
+    await call(api.PATCH('/items/{id}/access/{userId}', { params: { path: { id, userId } }, body: { permission } }));
+  }
+
+  /** Revoke; with rotate, re-encrypt under a new key for everyone who keeps access. */
+  async revoke(item: VaultItem, userId: string, rotate: boolean): Promise<void> {
+    if (!rotate) {
+      await call(api.DELETE('/items/{id}/access/{userId}', { params: { path: { id: item.id, userId } } }));
+      if (userId === this.#userId) this.#forget(item.id);
+      return this.sync();
+    }
+    const remaining = (await this.accessList(item.id)).filter((a) => a.userId !== userId && a.permission !== 'owner');
+    await this.rotate(item, remaining);
+  }
+
+  async rotate(item: VaultItem, keep: AccessEntry[]): Promise<void> {
+    const newKey = generateItemKey();
+    const access: { userId: string; permission: Permission; wrappedItemKey: string }[] = [{ userId: this.#userId, permission: 'owner', wrappedItemKey: toBase64(wrapItemKey(keys.vaultKey(), newKey, item.id)) }];
+    for (const a of keep) {
+      const u = await this.lookup(a.email);
+      const pub = decodePublicBundle(fromBase64(u.publicKey!));
+      access.push({ userId: a.userId, permission: a.permission, wrappedItemKey: toBase64(sealItemKeyFor(pub, newKey, item.id)) });
+    }
+    const { ciphertext, nonce } = encryptItem(newKey, item.id, item.version + 1, item.data);
+    const row = await call(api.POST('/items/{id}/rotate', { params: { path: { id: item.id } }, body: { version: item.version, ciphertext: toBase64(ciphertext), nonce: toBase64(nonce), access } }));
+    keys.setItemKey(item.id, newKey);
+    this.#store(row);
+  }
+
+  /** Remove an item shared with me from my vault. */
+  async leave(item: VaultItem): Promise<void> {
+    await this.revoke(item, this.#userId, false);
+  }
+
+  /** Lock or sign-out: drop decrypted items and stop syncing. */
+  clear(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = null;
+    void this.#cache?.close().catch(() => undefined);
+    this.#cache = null;
+    this.#rows.clear();
+    this.#meta = null;
+    this.#cursor = null;
+    this.items = [];
+    this.meta = emptyMeta();
+    this.ready = false;
+    this.unreadable = 0;
+  }
+}
+
+export const vault = new Vault();
