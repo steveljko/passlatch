@@ -47,6 +47,88 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: API types match the OpenAPI description
+        run: npm run gen:api && git diff --exit-code src/lib/api/schema.d.ts
+      - run: npm run check
+      - run: npm run lint
+      - name: Server binary for the OPAQUE interop test
+        run: go build -o "$RUNNER_TEMP/passlatch" ../cmd/passlatch
+      - name: Unit tests (with OPAQUE interop against the Go server)
+        run: npm test
+        env:
+          PASSLATCH_SERVER_BIN: ${{ runner.temp }}/passlatch
+      - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+        mode: [single, multi]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: go build -o "$RUNNER_TEMP/passlatch" ../cmd/passlatch
+      - name: Non-superuser database role (superusers bypass row-level security)
+        if: matrix.db == 'postgres'
+        run: |
+          PGPASSWORD=test psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE passlatch LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'e2e'" \
+            -c "CREATE DATABASE passlatch OWNER passlatch"
+          echo "PASSLATCH_DB_DRIVER=postgres" >> "$GITHUB_ENV"
+          echo "PASSLATCH_DATABASE_URL=postgres://passlatch:e2e@127.0.0.1:5432/passlatch?sslmode=disable" >> "$GITHUB_ENV"
+      - name: End-to-end (${{ matrix.db }}, ${{ matrix.mode }} user)
+        run: npm run test:e2e
+        env:
+          E2E_MODE: ${{ matrix.mode }}
+          PASSLATCH_E2E_BIN: ${{ runner.temp }}/passlatch
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-${{ matrix.db }}-${{ matrix.mode }}
+          path: web/playwright-report
+
   image:
     runs-on: ubuntu-latest
     steps:
