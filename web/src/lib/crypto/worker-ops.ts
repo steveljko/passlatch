@@ -18,6 +18,7 @@ export const OPAQUE_KSF = 'memory-constrained' as const;
 export type Op =
   | { op: 'wrapping-key'; password: string; secretKey: Uint8Array; kdf: KdfParams }
   | { op: 'argon2id'; password: string; kdf: KdfParams }
+  | { op: 'argon2-kdbx'; variant: 'd' | 'id'; password: Uint8Array; salt: Uint8Array; t: number; m: number; p: number; version: number }
   | { op: 'opaque-register-start'; password: string }
   | { op: 'opaque-register-finish'; password: string; state: string; response: string; email: string }
   | { op: 'opaque-login-start'; password: string }
@@ -26,6 +27,7 @@ export type Op =
 export interface OpResult {
   'wrapping-key': Uint8Array;
   argon2id: Uint8Array;
+  'argon2-kdbx': Uint8Array;
   'opaque-register-start': { state: string; request: string };
   'opaque-register-finish': { record: string };
   'opaque-login-start': { state: string; request: string };
@@ -43,6 +45,11 @@ export async function runOp(m: Op): Promise<unknown> {
       return deriveWrappingKey(m.password, m.secretKey, m.kdf);
     case 'argon2id':
       return argon2id(passwordBytes(m.password), fromBase64(m.kdf.salt), m.kdf);
+    case 'argon2-kdbx': {
+      // KeePass files may use Argon2d, which libsodium lacks.
+      const { argon2d, argon2id: a2id } = await import('@noble/hashes/argon2.js');
+      return (m.variant === 'd' ? argon2d : a2id)(m.password, m.salt, { t: m.t, m: m.m, p: m.p, version: m.version, dkLen: 32 });
+    }
     case 'opaque-register-start':
     case 'opaque-login-start': {
       const r = m.op === 'opaque-register-start' ? opaque.client.startRegistration({ password: m.password }) : null;
