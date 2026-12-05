@@ -1,5 +1,6 @@
 <script lang="ts">
   // Appearance, and Clipboard and items.
+  import { app } from '../../lib/app/app.svelte';
   import { applyTheme, prefs, savePrefs } from '../../lib/prefs/prefs.svelte';
   import Card from '../../lib/ui/Card.svelte';
   import Row from '../../lib/ui/Row.svelte';
@@ -14,8 +15,13 @@
     <Row title="Theme" description="Saved on this device.">
       <Segmented label="Theme" bind:value={prefs.theme} onchange={() => (savePrefs(), applyTheme())} options={[{ value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'auto', label: 'Auto', icon: 'monitor' }]} />
     </Row>
-    <Row title="Show website icons" description="Icons would be fetched by the passlatch server only, never by your browser. This server does not offer icons yet.">
-      <Switch label="Show website icons" checked={false} disabled />
+    <Row
+      title="Show website icons"
+      description={app.info?.features?.icons
+        ? 'Your passlatch server fetches them, never your browser. The server learns the domain names of your sites; it still cannot read anything else in your vault.'
+        : 'Turned off on this server (PASSLATCH_ICONS=false).'}
+    >
+      <Switch label="Show website icons" bind:checked={prefs.websiteIcons} disabled={!app.info?.features?.icons} onchange={savePrefs} />
     </Row>
     <Row title="Highlight weak and expired passwords" description="Badges in the sidebar and labels in the list.">
       <Switch label="Highlight weak and expired passwords" bind:checked={prefs.highlightWeak} onchange={savePrefs} />

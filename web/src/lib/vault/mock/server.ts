@@ -118,7 +118,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
     case 'GET /server-info':
       return json(200, {
         mode: state.mode, signupPolicy: state.signupPolicy, version: 'mock', minClientVersion: '0.1.0', publicUrl: origin(),
-        features: { sharing: state.mode === 'multi', admin: state.mode === 'multi', invites: state.mode === 'multi', signup: state.mode === 'multi' && state.signupPolicy !== 'closed', webauthn: true, passkeyUnlock: true, totp: false },
+        features: { sharing: state.mode === 'multi', admin: state.mode === 'multi', invites: state.mode === 'multi', signup: state.mode === 'multi' && state.signupPolicy !== 'closed', webauthn: true, passkeyUnlock: true, totp: false, icons: true },
         limits: { maxItemSize: 65536, maxItemsPerUser: 10000, maxBatchItems: 500 },
         opaque: { suite: 'ristretto255-SHA512', serverPublicKey: b64urlToB64(opaque.server.getPublicKey(state.serverSetup)), clientIdentity: 'email', serverIdentity: 'none' },
       });
@@ -286,6 +286,7 @@ async function handle(method: string, path: string, query: URLSearchParams, body
       return json(200, { items: out, removed, cursor: String(state.seq), reset });
     }
   }
+  if (method === 'GET' && path.startsWith('/icons/')) return mockIcon(decodeURIComponent(path.slice('/icons/'.length)));
   if (path.startsWith('/items')) return itemRoutes(route, ids, body, me, query);
   if (path.startsWith('/admin')) {
     if (!admin()) return err(state.mode === 'multi' ? 403 : 404, 'forbidden', 'Admins only.');
@@ -444,4 +445,38 @@ export async function mockFetch(req: Request): Promise<Response> {
 export async function resetMock(): Promise<void> {
   await opaque.ready;
   state.serverSetup = opaque.server.createSetup();
+}
+
+// Synthetic website icons (the mock cannot reach the internet): some with
+// their own solid background, some a coloured shape on transparency, so
+// both tile looks show up in the demo vault.
+const ICON_COLORS = ['#e8453c', '#1f6feb', '#2da44e', '#8250df', '#f2994a', '#0ea5a4', '#d63384', '#24292f'];
+
+async function mockIcon(host: string): Promise<Response> {
+  if (typeof OffscreenCanvas === 'undefined') return err(404, 'not_found', 'No icon.');
+  let h = 0;
+  for (const ch of host) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  if (h % 7 === 0) return err(404, 'not_found', 'No icon.');
+  const color = ICON_COLORS[h % ICON_COLORS.length]!;
+  const c = new OffscreenCanvas(64, 64);
+  const g = c.getContext('2d')!;
+  const letter = (host[0] ?? '?').toUpperCase();
+  g.font = 'bold 36px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  if (h % 2 === 0) {
+    g.fillStyle = color;
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#fff';
+    g.fillText(letter, 32, 34);
+  } else {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(32, 32, 26, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.fillText(letter, 32, 34);
+  }
+  const blob = await c.convertToBlob({ type: 'image/png' });
+  return new Response(blob, { status: 200, headers: { 'content-type': 'image/png' } });
 }

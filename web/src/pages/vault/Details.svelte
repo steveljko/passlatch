@@ -93,7 +93,7 @@
 
 <div class="details">
   <header>
-    <Tile name={d.name} size={44} />
+    <Tile name={d.name} url={d.url} size={44} />
     <div class="ttl">
       <h2>{d.name || 'Untitled'}</h2>
       {#if d.url}<span class="muted url">{hostOf(d.url)}</span>{/if}

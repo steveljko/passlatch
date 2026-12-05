@@ -54,7 +54,7 @@
             role="presentation"
           >
             <button class="main" aria-current={selected ? 'true' : undefined} onclick={() => view.open(it.id)} tabindex={selected || (!view.selectedId && it === items[0]) ? 0 : -1}>
-              <Tile name={it.data.name} />
+              <Tile name={it.data.name} url={it.data.url} />
               <span class="text">
                 <span class="name">
                   {it.data.name || 'Untitled'}
