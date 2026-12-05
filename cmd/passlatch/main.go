@@ -37,6 +37,8 @@ Commands:
   serve         run the server (default)
   migrate       apply database migrations and exit
   setup-token   print the one-time setup token (--rotate to replace it)
+  upgrade-to-multi
+                turn a single-user server into a multi-user one (one-way)
   healthcheck   exit 0 if the local server answers /healthz
   version       print the version
 
@@ -58,6 +60,8 @@ func main() {
 		err = migrate()
 	case "setup-token":
 		err = setupToken(args)
+	case "upgrade-to-multi":
+		err = upgradeToMulti(args)
 	case "healthcheck":
 		err = healthcheck()
 	case "version", "--version", "-v":
@@ -189,6 +193,46 @@ func setupToken(args []string) error {
 		return err
 	}
 	fmt.Println(tok)
+	return nil
+}
+
+const upgradeNotice = `This turns this single-user server into a multi-user one, so you can
+invite people and share items with them. It cannot be undone.
+
+  - Your account stays as it is and becomes the admin.
+  - Sign-up starts as invite-only; change it under Settings, Admin.
+  - Your vault, keys and Secret Key do not change.
+
+Run it again with --yes to go ahead, then restart the server.
+`
+
+func upgradeToMulti(args []string) error {
+	fs := flag.NewFlagSet("upgrade-to-multi", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "confirm the one-way upgrade")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	if cfg.Mode == config.ModeSingle {
+		return errors.New("PASSLATCH_MODE=single is set: remove it (or set it to multi) first, or the server will refuse to start after the upgrade")
+	}
+	if !*yes {
+		fmt.Print(upgradeNotice)
+		return errors.New("not upgraded (no --yes)")
+	}
+	ctx := context.Background()
+	st, err := app.OpenStore(ctx, cfg, true)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := setup.UpgradeToMulti(ctx, st); err != nil {
+		return err
+	}
+	fmt.Println("Upgraded to multi-user mode. Restart the server to apply it.")
 	return nil
 }
 
