@@ -1,0 +1,338 @@
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/bricolage-grotesque';
+
+:root {
+  --accent: #ff6a1a;
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #efeee9;
+  --divider: #e6e4de;
+  --hairline: rgba(17, 17, 17, 0.07);
+  --raised: #ffffff;
+  --text: #111111;
+  --muted: #6b6b6b;
+  --faint: #bdbdbd;
+  --ok: #1a7f4b;
+  --danger: #b5470b;
+  --warning: #b7870f;
+  --chip-on: #111111;
+  --chip-on-text: #f2efe8;
+  --accent-text: #111111;
+
+  --tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --tile: color-mix(in srgb, var(--text) 7%, var(--surface));
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.2);
+  --shadow-dialog: 0 24px 80px rgba(0, 0, 0, 0.28);
+  --shadow-chip: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --font-body: 'Instrument Sans Variable', 'Instrument Sans', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', var(--font-body);
+  --font-mono: ui-monospace, Menlo, 'SF Mono', Consolas, monospace;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0b0b0b;
+    --surface: #141414;
+    --surface-2: #1f1f1f;
+    --divider: #262626;
+    --hairline: rgba(242, 239, 232, 0.07);
+    --raised: #2e2e2e;
+    --text: #f2efe8;
+    --muted: #a3a09a;
+    --faint: #5c5a56;
+    --danger: #ff7b5c;
+    --warning: #facc15;
+    --chip-on: #f2efe8;
+    --chip-on-text: #111;
+    --accent-text: var(--accent);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0b0b0b;
+  --surface: #141414;
+  --surface-2: #1f1f1f;
+  --divider: #262626;
+  --hairline: rgba(242, 239, 232, 0.07);
+  --raised: #2e2e2e;
+  --text: #f2efe8;
+  --muted: #a3a09a;
+  --faint: #5c5a56;
+  --danger: #ff7b5c;
+  --warning: #facc15;
+  --chip-on: #f2efe8;
+  --chip-on-text: #111;
+  --accent-text: var(--accent);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+:root:has(dialog[open]) {
+  overflow: hidden;
+}
+
+body {
+  font: 14px/1.45 var(--font-body);
+  color: var(--text);
+  background: var(--surface-2);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: 'tnum';
+}
+
+h1,
+h2,
+h3,
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+/* Zero-specificity resets so component padding always wins. */
+:where(button) {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+:where(button:disabled) {
+  cursor: default;
+}
+:where(input, textarea, select) {
+  font: inherit;
+  color: inherit;
+}
+:where(a) {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.12s, opacity 0.12s;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
+}
+.btn-secondary {
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--hover);
+}
+.btn:disabled {
+  opacity: 0.45;
+}
+.btn-lg {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+  flex: none;
+  transition: background 0.12s, color 0.12s;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-btn:disabled {
+  opacity: 0.3;
+}
+.icon-btn.sm {
+  width: 26px;
+  height: 26px;
+}
+
+.link {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.link:hover {
+  color: var(--text);
+}
+
+/* ---- inputs ---- */
+.input {
+  height: 36px;
+  width: 100%;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  font-size: 13px;
+  outline: none;
+}
+.input:focus-visible,
+.input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+textarea.input {
+  height: auto;
+  min-height: 84px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.input.mono {
+  font-family: var(--font-mono);
+}
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin: 0 0 6px 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+.muted {
+  color: var(--muted);
+}
+.faint {
+  color: var(--faint);
+}
+.error-text {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---- scroll areas ---- */
+.scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 14%, transparent) transparent;
+}
+.scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+.scroll::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
