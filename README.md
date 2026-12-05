@@ -1,11 +1,12 @@
-# passlatch server
+# passlatch
 
-The server for **passlatch**, a zero-knowledge password manager. It stores
-encrypted vault data, handles sign-in and sharing, serves the built front
-end, and runs as one small container under Podman or Docker.
+**passlatch** is a zero-knowledge password manager: a Go server and a
+Svelte web app, shipped as one small container for Podman or Docker. The
+server stores encrypted vault data, handles sign-in and sharing, and
+serves the web app embedded in its binary.
 
-All encryption happens in the client (the Svelte front end, built
-separately). The server holds ciphertext it cannot read.
+All encryption happens in the browser (`web/`). The server holds
+ciphertext it cannot read.
 
 ## What the server can and cannot see
 
@@ -274,8 +275,9 @@ make run             # local server, ./data, text logs
 make test            # go test -race ./... (SQLite; also Postgres if PASSLATCH_TEST_DATABASE_URL is set)
 make test-postgres   # starts a throwaway Postgres container and runs everything against both
 make lint            # golangci-lint (incl. gosec) and govulncheck
-make build           # static binary in bin/
-make image           # container image
+make web            # build the front end and copy it in for embedding
+make build           # static binary in bin/ with the front end embedded
+make image           # container image (builds the front end in a node stage)
 ```
 
 The same store test suite runs against SQLite and Postgres. The end-to-end
@@ -287,6 +289,41 @@ logs for a unique plaintext marker and for every password and token used.
 
 The API is described in [`api/openapi.yaml`](api/openapi.yaml); a test
 fails if the router and the spec disagree.
+
+### Front end
+
+The web app in `web/` is Svelte 5 with TypeScript and Vite. All crypto
+runs in the browser: OPAQUE (`@serenity-kit/opaque`, interoperating with
+the server's library), Argon2id and XChaCha20-Poly1305 (libsodium, in a
+Web Worker), X25519 + ML-KEM-768 and Ed25519 for sharing (`@noble/*`).
+
+```sh
+cd web
+npm ci
+npm run dev          # Vite on :5173, /api proxied to localhost:8080 (PASSLATCH_DEV_SERVER to change)
+npm run dev:mock     # no server needed: an in-memory backend with ~40 demo items,
+                     # still through the real crypto (password: correct horse battery staple)
+npm run check        # svelte-check, strict TypeScript
+npm run lint         # eslint (no eval, no innerHTML, no {@html})
+npm test             # Vitest; set PASSLATCH_SERVER_BIN to a server binary
+                     # to also run the OPAQUE interop test against it
+npm run build        # dist/, hashed assets, relative paths
+npm run gen:api      # regenerate src/lib/api/schema.d.ts from api/openapi.yaml
+```
+
+End-to-end tests run the real server with the production build:
+
+```sh
+npm run build
+go build -o /tmp/passlatch ../cmd/passlatch
+PASSLATCH_E2E_BIN=/tmp/passlatch npm run test:e2e   # E2E_MODE=single|multi
+# PW_CHANNEL=chrome uses an installed Chrome instead of Playwright's Chromium.
+# For Postgres also set PASSLATCH_DB_DRIVER=postgres and PASSLATCH_DATABASE_URL.
+```
+
+They cover setup, sign-up, items, sign-in on a new device, locking and
+sharing; check every page with axe; fail on any CSP or Trusted Types
+violation; and scan request bodies and IndexedDB for plaintext markers.
 
 ### Layout
 
@@ -301,8 +338,9 @@ internal/setup/      first-run state and setup token
 internal/audit/      audit events
 internal/web/        serving the front end (embedded or PASSLATCH_WEB_DIR, SPA fallback)
 internal/testclient/ test client and harness
-internal/e2e/        end-to-end test
+internal/e2e/        end-to-end test (Go client)
 api/openapi.yaml
+web/                 front end: src/lib/{crypto,api,app,vault,import,ui}, src/pages, e2e/
 deploy/              Containerfile, compose.yaml, passlatch.container, Caddyfile
 ```
 
@@ -317,6 +355,9 @@ deploy/              Containerfile, compose.yaml, passlatch.container, Caddyfile
   reset a user's passkeys (the master password is still required).
 - The strict Content-Security-Policy (`default-src 'self'`, no inline
   scripts, `require-trusted-types-for 'script'`) applies to the front end
-  too; it must be built without inline scripts or styles.
+  too. It allows `'wasm-unsafe-eval'` for the OPAQUE and libsodium
+  WebAssembly, and nothing else beyond `'self'`.
+- Website icons are not offered: the server has no icon proxy, and the
+  browser must never fetch icons from third parties.
 
 See [SECURITY.md](SECURITY.md) for the threat model.
