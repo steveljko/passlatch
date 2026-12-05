@@ -155,6 +155,18 @@ test('connect the extension to the server', async () => {
   await options.close();
 });
 
+test('a server that does not answer is named in the error', async () => {
+  const settings = (await popup.evaluate(() => chrome.storage.local.get('settings'))).settings as object;
+  await popup.evaluate((s) => chrome.storage.local.set({ settings: { ...s, server: 'http://127.0.0.1:9' } }), settings);
+  await popup.reload();
+  await popup.locator('#email').fill(OWNER.email);
+  await popup.locator('#pw').fill(OWNER.password);
+  await popup.locator('#sk').fill(secretKey);
+  await popup.getByRole('button', { name: 'Sign in' }).click();
+  await expect(popup.getByRole('alert')).toContainText('Cannot reach http://127.0.0.1:9', { timeout: 30_000 });
+  await popup.evaluate((s) => chrome.storage.local.set({ settings: s }), settings);
+});
+
 test('sign in with the Secret Key and see the vault', async () => {
   await popup.reload();
   await popup.locator('#email').fill(OWNER.email);
