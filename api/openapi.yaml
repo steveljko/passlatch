@@ -504,7 +504,11 @@ paths:
                 name: { type: string, maxLength: 64 }
                 credential:
                   type: object
-                  description: The PublicKeyCredential from navigator.credentials.create(), JSON-encoded (toJSON()).
+                  additionalProperties: true
+                  description: |
+                    The PublicKeyCredential from navigator.credentials.create(),
+                    JSON-encoded with base64url binary fields. Leave the PRF
+                    extension output out: it is a key and stays on the device.
                 prfWrappedKey:
                   $ref: "#/components/schemas/Bytes"
                   description: Optional. The vault key wrapped by the client with this passkey's PRF output, for passkey unlock.
@@ -547,7 +551,7 @@ paths:
               required: [ceremonyId, credential]
               properties:
                 ceremonyId: { type: string }
-                credential: { type: object, description: The PublicKeyCredential from navigator.credentials.get(), JSON-encoded. }
+                credential: { type: object, additionalProperties: true, description: "The PublicKeyCredential from navigator.credentials.get(), JSON-encoded, without the PRF extension output." }
       responses:
         "200":
           description: Verified
@@ -1084,6 +1088,7 @@ components:
               ceremonyId: { type: string, description: Valid for 3 minutes, single use. }
               options:
                 type: object
+                additionalProperties: true
                 description: "`{ publicKey: ... }` as accepted by navigator.credentials.create() / get() (binary fields base64url)."
     AuditEvents:
       description: Audit events, newest first
