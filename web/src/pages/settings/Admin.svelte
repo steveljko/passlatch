@@ -11,7 +11,8 @@
   import Segmented from '../../lib/ui/Segmented.svelte';
   import { toast } from '../../lib/ui/toasts.svelte';
 
-  type AdminUser = Schemas['User'] & { mfaEnabled?: boolean };
+  type AdminUser = Schemas['User'] & { mfaEnabled?: boolean; mfaMethods?: string[] };
+  const factors = (u: AdminUser) => (u.mfaMethods ?? (u.mfaEnabled ? ['passkey'] : [])).map((m) => (m === 'totp' ? ' · authenticator app' : ' · passkey')).join('');
   let users = $state<AdminUser[]>([]);
   let invites = $state<Schemas['Invite'][]>([]);
   let events = $state<Schemas['AuditEvent'][]>([]);
@@ -74,7 +75,7 @@
 
 <Card title="Users">
   {#each users as u (u.id)}
-    <Row title={u.email ?? ''} description={`${u.role === 'admin' ? 'Admin' : 'Member'} · ${u.status === 'disabled' ? 'Disabled' : 'Active'}${u.mfaEnabled ? ' · passkey' : ''} · joined ${u.createdAt ? fmt.format(new Date(u.createdAt)) : ''}`}>
+    <Row title={u.email ?? ''} description={`${u.role === 'admin' ? 'Admin' : 'Member'} · ${u.status === 'disabled' ? 'Disabled' : 'Active'}${factors(u)} · joined ${u.createdAt ? fmt.format(new Date(u.createdAt)) : ''}`}>
       {#if u.id !== app.user?.id}
         <div class="rel">
           <button class="icon-btn" aria-label={`Actions for ${u.email}`} onclick={() => (menuFor = menuFor === u.id ? null : u.id!)}><Icon name="more" /></button>
@@ -86,7 +87,7 @@
             {/if}
             <button role="menuitem" onclick={() => act(() => call(api.PATCH('/admin/users/{id}', { params: { path: { id: u.id! } }, body: { role: u.role === 'admin' ? 'user' : 'admin' } })), 'Role changed')}><Icon name="shield" size={16} /> {u.role === 'admin' ? 'Make member' : 'Make admin'}</button>
             {#if u.mfaEnabled}
-              <button role="menuitem" onclick={() => act(() => call(api.POST('/admin/users/{id}/reset-mfa', { params: { path: { id: u.id! } } })), 'Passkeys removed')}><Icon name="fingerprint" size={16} /> Reset passkeys</button>
+              <button role="menuitem" onclick={() => act(() => call(api.POST('/admin/users/{id}/reset-mfa', { params: { path: { id: u.id! } } })), 'Second factors removed')}><Icon name="fingerprint" size={16} /> Reset second factors</button>
             {/if}
             <hr />
             <button role="menuitem" onclick={() => ((menuFor = null), (confirmDel = u))}><Icon name="trash" size={16} /> Delete</button>
