@@ -7,10 +7,17 @@
 # --format docker keeps the HEALTHCHECK under Podman (OCI images drop it).
 # Multi-arch:  podman build --platform linux/amd64,linux/arm64 --manifest passlatch -f deploy/Containerfile .
 #
-# To embed the front end, copy its build output into internal/web/dist
-# before building, or mount it and set PASSLATCH_WEB_DIR.
+# The front end is built in its own stage and embedded in the binary.
 
 ARG GO_VERSION=1.27
+ARG NODE_VERSION=24
+
+FROM --platform=$BUILDPLATFORM docker.io/library/node:${NODE_VERSION}-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json web/.npmrc ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
 
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:${GO_VERSION}-alpine AS build
 ARG TARGETOS
@@ -20,6 +27,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=web /web/dist/ internal/web/dist/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/passlatch ./cmd/passlatch \
  && mkdir -p /out/data

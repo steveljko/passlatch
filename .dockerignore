@@ -7,3 +7,10 @@ deploy/secrets
 *.db-shm
 .env
 PROMPT.md
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+FRONTEND.md
