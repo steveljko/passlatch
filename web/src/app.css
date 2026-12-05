@@ -9,6 +9,7 @@
   --divider: #e6e4de;
   --hairline: rgba(17, 17, 17, 0.07);
   --raised: #ffffff;
+  --seg-on: #ffffff; /* selected option of a segmented control */
   --text: #111111;
   --muted: #6b6b6b;
   --faint: #bdbdbd;
@@ -40,6 +41,7 @@
     --divider: #262626;
     --hairline: rgba(242, 239, 232, 0.07);
     --raised: #2e2e2e;
+    --seg-on: #474747;
     --text: #f2efe8;
     --muted: #a3a09a;
     --faint: #5c5a56;
@@ -59,6 +61,7 @@
   --divider: #262626;
   --hairline: rgba(242, 239, 232, 0.07);
   --raised: #2e2e2e;
+  --seg-on: #474747;
   --text: #f2efe8;
   --muted: #a3a09a;
   --faint: #5c5a56;

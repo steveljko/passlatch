@@ -171,7 +171,8 @@
         <Segmented
           label="Theme"
           bind:value={prefs.theme}
-          options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'auto', label: 'Auto' }]}
+          full
+          options={[{ value: 'light', label: 'Light', icon: 'sun' }, { value: 'dark', label: 'Dark', icon: 'moon' }, { value: 'auto', label: 'Auto', icon: 'monitor' }]}
           onchange={() => (savePrefs(), applyTheme())}
         />
       </div>
@@ -343,7 +344,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 6px 8px;
+    padding: 4px 4px 2px;
     font-size: 12px;
+  }
+  .theme > span {
+    padding-left: 6px;
   }
 </style>

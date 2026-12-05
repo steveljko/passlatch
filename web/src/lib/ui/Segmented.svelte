@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends string | number">
   import Icon, { type IconName } from './Icon.svelte';
-  let { value = $bindable(), options, label, onchange }: { value: T; options: { value: T; label: string; icon?: IconName }[]; label: string; onchange?: (v: T) => void } = $props();
+  let { value = $bindable(), options, label, onchange, full = false }: { value: T; options: { value: T; label: string; icon?: IconName }[]; label: string; onchange?: (v: T) => void; full?: boolean } = $props();
 
   function pick(v: T) {
     value = v;
@@ -17,7 +17,7 @@
   }
 </script>
 
-<div class="seg" role="radiogroup" aria-label={label} tabindex="-1" onkeydown={key}>
+<div class="seg" class:full role="radiogroup" aria-label={label} tabindex="-1" onkeydown={key}>
   {#each options as o (o.value)}
     <button type="button" role="radio" aria-checked={o.value === value} tabindex={o.value === value ? 0 : -1} data-v={o.value} class:on={o.value === value} onclick={() => pick(o.value)}>
       {#if o.icon}<Icon name={o.icon} size={14} />{/if}{o.label}
@@ -47,8 +47,17 @@
   button:hover {
     color: var(--text);
   }
+  .full {
+    display: flex;
+    width: 100%;
+  }
+  .full button {
+    flex: 1;
+    justify-content: center;
+    padding: 5px 8px;
+  }
   button.on {
-    background: var(--raised);
+    background: var(--seg-on);
     color: var(--text);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--hairline);
   }
