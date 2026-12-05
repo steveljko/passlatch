@@ -87,7 +87,7 @@
             </button>
           {/each}
         </div>
-        <p class="muted small"><Icon name="info" size={14} /> This can’t be changed later.{modeFixed ? ' It is set by PASSLATCH_MODE on this server.' : ''}</p>
+        <p class="muted small note"><Icon name="info" size={14} /> This can’t be changed later.{modeFixed ? ' It is set by PASSLATCH_MODE on this server.' : ''}</p>
       {:else if step === 3}
         <label class="label" for="url">Public address</label>
         <input id="url" class="input" bind:value={publicUrl} readonly={urlFixed} />
@@ -154,6 +154,8 @@
   }
   .small {
     font-size: 12px;
+  }
+  .note {
     display: flex;
     gap: 6px;
     align-items: flex-start;
