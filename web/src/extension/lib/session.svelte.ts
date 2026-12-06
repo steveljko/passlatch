@@ -39,8 +39,8 @@ class ExtSession {
   mfaMethods = $state<string[]>([]);
   /** Why the vault locked, when it was not the user. */
   notice = $state<string | null>(null);
-  /** Touch ID and PIN unlock, for the locked screen. */
-  quick = $state<QuickState>({ touchId: false, pin: false, due: false });
+  /** PIN unlock, for the locked screen. */
+  quick = $state<QuickState>({ pin: false, due: false });
 
   #pending: Pending | null = null;
   #auth: SessionState['auth'] | null = null;
@@ -224,12 +224,12 @@ class ExtSession {
     void vault.open(auth.userId, auth.email, { offlineCache: false });
   }
 
-  /** Re-read whether Touch ID or a PIN can unlock, for the locked screen. */
+  /** Re-read whether a PIN can unlock, for the locked screen. */
   async refreshQuick(): Promise<void> {
     this.quick = stateOf(this.email ? await readRecord(this.email) : undefined);
   }
 
-  /** Unlock with keys from Touch ID or a PIN. Needs the server session to be alive. */
+  /** Unlock with keys from the PIN. Needs the server session to be alive. */
   async openWithKeys(k: Unwrapped): Promise<void> {
     const auth = this.#auth;
     if (!auth) {
@@ -252,7 +252,7 @@ class ExtSession {
       openWithVaultKey(auth.km, k.vaultKey, k.secretKey);
     } catch {
       wipe(k.vaultKey);
-      throw new QuickUnavailable('Quick unlock no longer matches your account. Unlock with your master password, then set it up again under Settings.');
+      throw new QuickUnavailable('PIN unlock no longer matches your account. Unlock with your master password, then set a PIN again under Settings.');
     } finally {
       wipe(k.secretKey);
     }

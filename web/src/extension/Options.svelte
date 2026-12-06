@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ext } from './lib/browser';
-  import QuickUnlockSettings from './ui/QuickUnlockSettings.svelte';
+  import PinUnlockSettings from './ui/PinUnlockSettings.svelte';
   import { AUTO_LOCK_CHOICES, CLIPBOARD_CHOICES, loadSettings, originPattern, saveSettings, serverOrigin, type Settings } from './lib/settings';
 
   let s = $state<Settings | null>(null);
@@ -83,7 +83,7 @@
       </select>
       <p class="muted">It also locks when your computer's screen locks. While unlocked, the vault keys are held in the browser's memory for this extension only, never written to disk.</p>
     </section>
-    <QuickUnlockSettings />
+    <PinUnlockSettings />
   {/if}
 </main>
 

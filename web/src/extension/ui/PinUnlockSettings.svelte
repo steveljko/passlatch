@@ -1,19 +1,19 @@
 <script lang="ts">
-  // Settings → Quick unlock: turn Touch ID and PIN unlock on or off. Both
-  // need the master password once, which also proves it is the owner.
+  // Settings → PIN unlock: turn it on, change it or turn it off. Setting a
+  // PIN needs the master password, which also proves it is the owner.
   import { onMount } from 'svelte';
   import type { KeyMaterial } from '../../lib/api/client';
   import { unlockWithPassword, WrongSecretKey } from '../../lib/app/account';
   import { fromBase64 } from '../../lib/crypto/bytes';
   import { openWithDeviceKey, storedSecretKey } from '../../lib/crypto/device';
   import { keys } from '../../lib/crypto/session';
-  import { ext, isFirefox } from '../lib/browser';
+  import { ext } from '../lib/browser';
   import type { SessionState } from '../lib/messages';
-  import { MASTER_PASSWORD_EVERY_DAYS, MAX_PIN_TRIES, MIN_PIN_LENGTH, pinProblem, QuickUnavailable, readRecord, removeMethod, setupPin, setupTouchId, stateOf, type QuickState } from '../lib/quick';
+  import { MASTER_PASSWORD_EVERY_DAYS, MAX_PIN_TRIES, MIN_PIN_LENGTH, pinProblem, readRecord, removePin, setupPin, stateOf, type QuickState } from '../lib/quick';
 
   let auth = $state.raw<SessionState['auth'] | null>(null); // raw: km goes to the crypto worker
-  let q = $state<QuickState>({ touchId: false, pin: false, due: false });
-  let mode = $state<'touchId' | 'pin' | null>(null);
+  let q = $state<QuickState>({ pin: false, due: false });
+  let editing = $state(false);
   let password = $state('');
   let pin = $state('');
   let pin2 = $state('');
@@ -32,8 +32,8 @@
     return () => ext.storage.onChanged.removeListener(changed);
   });
 
-  function start(m: 'touchId' | 'pin') {
-    mode = m;
+  function start() {
+    editing = true;
     error = done = null;
     password = pin = pin2 = '';
   }
@@ -58,22 +58,19 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!auth || !mode) return;
+    if (!auth) return;
     error = null;
-    if (mode === 'pin') {
-      const p = pinProblem(pin);
-      if (p) return void (error = p);
-      if (pin !== pin2) return void (error = 'The two PINs do not match.');
-    }
+    const p = pinProblem(pin);
+    if (p) return void (error = p);
+    if (pin !== pin2) return void (error = 'The two PINs do not match.');
     busy = true;
     try {
       const k = await keysFor(auth);
-      if (mode === 'pin') await setupPin(auth.email, auth.userId, pin, k);
-      else await setupTouchId(auth.email, auth.userId, k);
-      done = mode === 'pin' ? 'PIN unlock is on.' : 'Touch ID unlock is on.';
-      mode = null;
+      await setupPin(auth.email, auth.userId, pin, k);
+      done = 'PIN unlock is on.';
+      editing = false;
     } catch (err) {
-      error = err instanceof QuickUnavailable || err instanceof Error ? err.message : 'Something went wrong.';
+      error = err instanceof Error ? err.message : 'Something went wrong.';
     } finally {
       keys.lock(); // this page does not keep the keys
       busy = false;
@@ -82,35 +79,23 @@
     }
   }
 
-  async function turnOff(m: 'touchId' | 'pin') {
+  async function turnOff() {
     if (!auth) return;
-    await removeMethod(auth.email, m);
-    done = m === 'pin' ? 'PIN unlock is off.' : 'Touch ID unlock is off.';
-    mode = null;
+    await removePin(auth.email);
+    done = 'PIN unlock is off.';
+    editing = false;
     await load();
   }
 </script>
 
 <section>
-  <h2>Quick unlock</h2>
+  <h2>PIN unlock</h2>
   {#if !auth}
-    <p class="muted">Sign in from the toolbar first; then you can unlock with Touch ID or a PIN instead of your master password.</p>
+    <p class="muted">Sign in from the toolbar first; then you can unlock with a PIN instead of your master password.</p>
   {:else}
     <p class="muted">
-      Unlock the locked extension without typing your master password. It is still needed to sign in after the browser restarts or the server session ends, and every {MASTER_PASSWORD_EVERY_DAYS} days. The keys are wrapped on this browser only and never sent anywhere.
+      Unlock the locked extension with a PIN instead of your master password. The master password is still needed to sign in after the browser restarts or the server session ends, and every {MASTER_PASSWORD_EVERY_DAYS} days. The keys are wrapped on this browser only and never sent anywhere.
     </p>
-
-    <div class="opt">
-      <div>
-        <strong>Touch ID</strong>
-        <p class="muted">{q.touchId ? 'On.' : 'Uses a passkey this extension makes for itself (not your server passkey). Works in Chrome on a Mac with Touch ID.'}{isFirefox && !q.touchId ? ' Firefox may not offer it to extensions; a PIN works everywhere.' : ''}</p>
-      </div>
-      {#if q.touchId}
-        <button class="btn btn-secondary" onclick={() => turnOff('touchId')}>Turn off</button>
-      {:else}
-        <button class="btn btn-secondary" onclick={() => start('touchId')} disabled={mode === 'touchId'}>Set up</button>
-      {/if}
-    </div>
 
     <div class="opt">
       <div>
@@ -119,35 +104,33 @@
       </div>
       {#if q.pin}
         <span class="btns">
-          <button class="btn btn-secondary" onclick={() => start('pin')} disabled={mode === 'pin'}>Change</button>
-          <button class="btn btn-secondary" onclick={() => turnOff('pin')}>Turn off</button>
+          <button class="btn btn-secondary" onclick={start} disabled={editing}>Change</button>
+          <button class="btn btn-secondary" onclick={turnOff}>Turn off</button>
         </span>
       {:else}
-        <button class="btn btn-secondary" onclick={() => start('pin')} disabled={mode === 'pin'}>Set up</button>
+        <button class="btn btn-secondary" onclick={start} disabled={editing}>Set up</button>
       {/if}
     </div>
 
-    {#if mode}
+    {#if editing}
       <form onsubmit={submit}>
         <label class="label" for="qpw">Master password</label>
         <!-- svelte-ignore a11y_autofocus -->
         <input id="qpw" class="input" type="password" autocomplete="current-password" bind:value={password} required autofocus />
-        {#if mode === 'pin'}
-          <label class="label" for="qpin">New PIN</label>
-          <input id="qpin" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin} required minlength={MIN_PIN_LENGTH} />
-          <label class="label" for="qpin2">New PIN again</label>
-          <input id="qpin2" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin2} required minlength={MIN_PIN_LENGTH} />
-        {/if}
+        <label class="label" for="qpin">New PIN</label>
+        <input id="qpin" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin} required minlength={MIN_PIN_LENGTH} />
+        <label class="label" for="qpin2">New PIN again</label>
+        <input id="qpin2" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin2} required minlength={MIN_PIN_LENGTH} />
         <span class="btns">
-          <button class="btn btn-primary" disabled={busy || !password}>{busy ? 'Setting up…' : mode === 'pin' ? 'Save PIN' : 'Continue to Touch ID'}</button>
-          <button type="button" class="btn btn-ghost" onclick={() => (mode = null)}>Cancel</button>
+          <button class="btn btn-primary" disabled={busy || !password}>{busy ? 'Saving…' : 'Save PIN'}</button>
+          <button type="button" class="btn btn-ghost" onclick={() => (editing = false)}>Cancel</button>
         </span>
       </form>
     {/if}
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     {#if done}<p class="ok" role="status">{done}</p>{/if}
     <p class="muted">
-      While Touch ID or a PIN is on, the extension keeps its server session alive while locked, until the browser closes or the server's maximum session time (12 hours by default). A PIN is weaker than Touch ID against malware that copies the browser's files; it is meant to stop someone at your unlocked computer.
+      While a PIN is on, the extension keeps its server session alive while locked, until the browser closes or the server's maximum session time (12 hours by default). A PIN stops someone at your unlocked computer; it does not resist malware that copies the browser's files.
     </p>
   {/if}
 </section>

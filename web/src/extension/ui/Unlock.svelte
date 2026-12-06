@@ -2,7 +2,6 @@
   import { message } from '../lib/errors';
   import { MIN_PIN_LENGTH, PinErased, QuickUnavailable, WrongPin } from '../lib/quick';
   import { NeedSecretKey, session } from '../lib/session.svelte';
-  import { openTouchIdWindow } from '../lib/touchid-window';
 
   let password = $state('');
   let pin = $state('');
@@ -12,7 +11,6 @@
   let usePassword = $state(false);
 
   const pinMode = $derived(session.quick.pin && !session.quick.due && !usePassword);
-  const touchId = $derived(session.quick.touchId && !session.quick.due);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -30,32 +28,25 @@
       pin = '';
     }
   }
-
-  // Straight from the click, and then the popup closes: the system's Touch ID
-  // prompt would close it anyway.
-  const withTouchId = () => void openTouchIdWindow().then(() => window.close());
 </script>
 
 <form class="f" onsubmit={submit}>
   <h1 class="display">Locked</h1>
   <p class="muted">{session.email}</p>
-  {#if session.quick.due && (session.quick.pin || session.quick.touchId)}
-    <p class="muted note">Enter your master password: passlatch asks for it every 14 days so you keep it in memory. Touch ID and PIN work again after that.</p>
-  {/if}
-  {#if touchId}
-    <button type="button" class="btn btn-primary" onclick={withTouchId}>Unlock with Touch ID</button>
+  {#if session.quick.due && session.quick.pin}
+    <p class="muted note">Enter your master password: passlatch asks for it every 14 days so you keep it in memory. The PIN works again after that.</p>
   {/if}
   {#if pinMode}
     <label class="label" for="pin">PIN</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="pin" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin} autofocus={!touchId} required minlength={MIN_PIN_LENGTH} />
+    <input id="pin" class="input" type="password" inputmode="numeric" autocomplete="off" bind:value={pin} autofocus required minlength={MIN_PIN_LENGTH} />
   {:else}
     <label class="label" for="pw">Master password</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="pw" class="input" type="password" autocomplete="current-password" bind:value={password} autofocus={!touchId} required />
+    <input id="pw" class="input" type="password" autocomplete="current-password" bind:value={password} autofocus required />
   {/if}
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
-  <button class="btn {touchId ? 'btn-secondary' : 'btn-primary'}" disabled={busy || (pinMode ? pin.length < MIN_PIN_LENGTH : !password)}>
+  <button class="btn btn-primary" disabled={busy || (pinMode ? pin.length < MIN_PIN_LENGTH : !password)}>
     {busy ? 'Unlocking…' : pinMode ? 'Unlock with PIN' : 'Unlock'}
   </button>
   {#if session.quick.pin && !session.quick.due}

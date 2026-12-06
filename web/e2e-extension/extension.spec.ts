@@ -289,7 +289,7 @@ test('lock wipes the keys; unlock needs only the password', async () => {
 
 async function quickSettings(): Promise<Page> {
   const opts = await extPage('options.html');
-  await expect(opts.getByRole('heading', { name: 'Quick unlock' })).toBeVisible();
+  await expect(opts.getByRole('heading', { name: 'PIN unlock' })).toBeVisible();
   return opts;
 }
 
@@ -343,38 +343,6 @@ test('a PIN unlocks the locked extension; five wrong PINs turn it off', async ()
   await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 60_000 });
 });
 
-test('Touch ID unlocks through its own window', async () => {
-  const opts = await quickSettings();
-  // A virtual platform authenticator with the PRF extension, as Touch ID is.
-  const cdp = await ctx.newCDPSession(opts);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
-  });
-  await opts.locator('.opt').filter({ has: opts.getByText('Touch ID', { exact: true }) }).getByRole('button', { name: 'Set up' }).click();
-  await opts.locator('#qpw').fill(OWNER.password);
-  await opts.getByRole('button', { name: 'Continue to Touch ID' }).click();
-  await expect(opts.getByRole('status')).toContainText('Touch ID unlock is on', { timeout: 60_000 });
-
-  await popup.bringToFront();
-  await popup.getByRole('button', { name: 'Lock' }).click();
-  // The popup sends Touch ID to a window of its own (the system prompt would close the popup).
-  const [win] = await Promise.all([ctx.waitForEvent('page'), popup.getByRole('button', { name: 'Unlock with Touch ID' }).click()]);
-  await expect(win).toHaveURL(/touchid\.html$/);
-  await win.close();
-  if (popup.isClosed()) popup = await extPage('popup.html');
-
-  // The credential lives in the authenticator attached to the settings tab, so run the window's page there.
-  await opts.bringToFront();
-  await opts.goto(`chrome-extension://${extId}/touchid.html`);
-  await opts.getByRole('button', { name: 'Use Touch ID' }).click();
-  await expect(opts.getByRole('heading', { name: 'Unlocked' })).toBeVisible({ timeout: 30_000 });
-  await opts.close();
-  await popup.bringToFront();
-  await popup.reload();
-  await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 30_000 });
-});
-
 test('with an authenticator app, sign-in asks for its code', async () => {
   // Turn it on in the web vault.
   await web.bringToFront();
@@ -393,7 +361,7 @@ test('with an authenticator app, sign-in asks for its code', async () => {
   await popup.getByRole('button', { name: 'Sign out' }).click();
   await expect(popup.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(await popup.evaluate(() => chrome.storage.session.get(null))).toEqual({});
-  // Signing out also turns off Touch ID and PIN unlock.
+  // Signing out also turns off PIN unlock.
   expect((await popup.evaluate(() => chrome.storage.local.get('quickUnlock'))).quickUnlock).toEqual({});
   await popup.locator('#pw').fill(OWNER.password);
   await expect(popup.locator('#sk')).toHaveCount(0); // kept on this browser now

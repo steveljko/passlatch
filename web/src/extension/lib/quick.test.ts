@@ -1,7 +1,5 @@
-import { hmac } from '@noble/hashes/hmac.js';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { randomBytes, toBase64url } from '../../lib/crypto/bytes';
+import { describe, expect, it, vi } from 'vitest';
+import { randomBytes } from '../../lib/crypto/bytes';
 
 // storage.local, as the background script reads it.
 const local: Record<string, unknown> = {};
@@ -27,7 +25,7 @@ describe('PIN unlock', () => {
     const e = email();
     const k = keysOf();
     await q.setupPin(e, 'u1', '482913', k);
-    expect(q.stateOf(await q.readRecord(e))).toEqual({ touchId: false, pin: true, due: false });
+    expect(q.stateOf(await q.readRecord(e))).toEqual({ pin: true, due: false });
     expect((local.quickUnlock as Record<string, true>)[e]).toBe(true);
     const got = await q.unlockWithPin(e, '482913');
     expect(got.vaultKey).toEqual(k.vaultKey);
@@ -73,81 +71,25 @@ describe('master password every 14 days', () => {
   });
 });
 
-describe('Touch ID unlock', () => {
-  // A fake platform authenticator: the PRF is HMAC(secret, input), as in CTAP's hmac-secret.
-  let secret: Uint8Array;
-  let prfOnCreate: boolean;
-  const ids = new Set<string>();
-  const cred = (rawId: Uint8Array, input: ArrayBuffer | undefined, enabled: boolean) => ({
-    rawId: rawId.buffer,
-    getClientExtensionResults: () => ({ prf: { enabled, ...(input ? { results: { first: hmac(sha256, secret, new Uint8Array(input)).buffer } } : {}) } }),
-  });
-  type Opts = { publicKey: { extensions: { prf: { eval: { first: ArrayBuffer } } }; allowCredentials?: { id: ArrayBuffer }[] } };
-
-  beforeEach(() => {
-    secret = randomBytes(32);
-    prfOnCreate = true;
-    vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: async () => true });
-    vi.stubGlobal('navigator', {
-      credentials: {
-        create: async (o: Opts) => {
-          const id = randomBytes(16);
-          ids.add(toBase64url(id));
-          return cred(id, prfOnCreate ? o.publicKey.extensions.prf.eval.first : undefined, true);
-        },
-        get: async (o: Opts) => {
-          const id = new Uint8Array(o.publicKey.allowCredentials![0]!.id);
-          if (!ids.has(toBase64url(id))) throw new DOMException('no credential', 'NotAllowedError');
-          return cred(id, o.publicKey.extensions.prf.eval.first, false);
-        },
-      },
-    });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('wraps the keys with the PRF and opens them again', async () => {
+describe('turning the PIN off', () => {
+  it('removes it, and sign-out forgets it', async () => {
     const e = email();
-    const k = keysOf();
-    await q.setupTouchId(e, 'u1', k);
-    expect(q.stateOf(await q.readRecord(e)).touchId).toBe(true);
-    const got = await q.unlockWithTouchId(e);
-    expect(got.vaultKey).toEqual(k.vaultKey);
-  });
-
-  it('asks for the PRF on sign-in when creation does not give it', async () => {
-    prfOnCreate = false;
-    const e = email();
-    const k = keysOf();
-    await q.setupTouchId(e, 'u1', k);
-    expect((await q.unlockWithTouchId(e)).secretKey).toEqual(k.secretKey);
-  });
-
-  it('fails cleanly when the authenticator gives another PRF', async () => {
-    const e = email();
-    await q.setupTouchId(e, 'u1', keysOf());
-    secret = randomBytes(32);
-    await expect(q.unlockWithTouchId(e)).rejects.toBeInstanceOf(q.QuickUnavailable);
-  });
-
-  it('says so when the browser has no platform authenticator', async () => {
-    vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: async () => false });
-    await expect(q.setupTouchId(email(), 'u1', keysOf())).rejects.toThrow(q.TOUCH_ID_UNSUPPORTED);
-  });
-
-  it('keeps a PIN next to it, and turns each off on its own', async () => {
-    const e = email();
-    await q.setupTouchId(e, 'u1', keysOf());
     await q.setupPin(e, 'u1', '482913', keysOf());
-    await q.removeMethod(e, 'touchId');
-    expect(q.stateOf(await q.readRecord(e))).toMatchObject({ touchId: false, pin: true });
+    await q.removePin(e);
+    expect(await q.readRecord(e)).toBeUndefined();
+    await q.setupPin(e, 'u1', '482913', keysOf());
     await q.forgetQuick(e);
     expect(await q.readRecord(e)).toBeUndefined();
+    expect((local.quickUnlock as Record<string, true>)[e]).toBeUndefined();
   });
 
   it('starts over when the email now belongs to another account', async () => {
     const e = email();
     await q.setupPin(e, 'old-user', '482913', keysOf());
-    await q.setupTouchId(e, 'new-user', keysOf());
-    expect(q.stateOf(await q.readRecord(e))).toMatchObject({ touchId: true, pin: false });
+    const before = (await q.readRecord(e))!.pin!.salt;
+    await q.setupPin(e, 'new-user', '271828', keysOf());
+    const r = (await q.readRecord(e))!;
+    expect(r.userId).toBe('new-user');
+    expect(r.pin!.salt).not.toEqual(before);
   });
 });

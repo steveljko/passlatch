@@ -26,8 +26,8 @@ async function tick(): Promise<void> {
   const now = Date.now();
   if (s.keys && now - (s.lastUsed ?? 0) > autoLockMinutes * 60_000) await lock();
   // Keep the server session from timing out while unlocked, as an open web
-  // vault does with its sync; and while locked too when Touch ID or a PIN
-  // can unlock, which need the session. It still ends at the server's
+  // vault does with its sync; and while locked too when a PIN can unlock,
+  // which needs the session. It still ends at the server's
   // maximum lifetime, and when the browser closes (the token is in memory).
   const quick = ((await ext.storage.local.get('quickUnlock')).quickUnlock ?? {}) as Record<string, true>;
   const unlocked = !!(await ext.storage.session.get('keys')).keys;

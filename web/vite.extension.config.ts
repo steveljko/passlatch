@@ -27,7 +27,6 @@ export default defineConfig({
         popup: resolve(root, 'popup.html'),
         options: resolve(root, 'options.html'),
         offscreen: resolve(root, 'offscreen.html'),
-        touchid: resolve(root, 'touchid.html'),
         background: resolve(root, 'background.ts'),
       },
       output: {
