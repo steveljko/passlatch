@@ -2,14 +2,15 @@
 // the server token and the unlocked keys in storage.session, so the popup
 // can close and reopen without asking again until the vault locks.
 import { api, call, on, type KeyMaterial, type Session } from '../../lib/api/client';
-import { normalizeEmail, opaqueLogin, unlockWithPassword, WrongCredentials, WrongSecretKey } from '../../lib/app/account';
-import { fromBase64, toBase64 } from '../../lib/crypto/bytes';
+import { normalizeEmail, opaqueLogin, openWithVaultKey, unlockWithPassword, WrongCredentials, WrongSecretKey } from '../../lib/app/account';
+import { fromBase64, toBase64, wipe } from '../../lib/crypto/bytes';
 import { getMeta, openWithDeviceKey, setMeta, storedSecretKey, storeWithDeviceKey } from '../../lib/crypto/device';
 import { parseSecretKey } from '../../lib/crypto/secretkey';
 import { keys } from '../../lib/crypto/session';
 import { vault } from '../../lib/vault/store.svelte';
 import { deviceName, ext } from './browser';
 import type { Message, SessionState } from './messages';
+import { forgetQuick, notePassword, QuickUnavailable, readRecord, stateOf, unlockWithPin, type QuickState, type Unwrapped } from './quick';
 import { loadSettings, originPattern } from './settings';
 import { setServer, setToken } from './transport';
 
@@ -38,6 +39,8 @@ class ExtSession {
   mfaMethods = $state<string[]>([]);
   /** Why the vault locked, when it was not the user. */
   notice = $state<string | null>(null);
+  /** Touch ID and PIN unlock, for the locked screen. */
+  quick = $state<QuickState>({ touchId: false, pin: false, due: false });
 
   #pending: Pending | null = null;
   #auth: SessionState['auth'] | null = null;
@@ -112,6 +115,7 @@ class ExtSession {
     if (s.auth) {
       this.#auth = s.auth;
       setToken(s.auth.token);
+      await this.refreshQuick();
       this.status = 'locked';
       return;
     }
@@ -181,6 +185,7 @@ class ExtSession {
     await unlockWithPassword(km, p.password, sk);
     if (p.secretKey || !stored) await storeWithDeviceKey(p.email, sk);
     await setMeta('email', p.email).catch(() => undefined);
+    await notePassword(p.email).catch(() => undefined);
     this.#pending = null;
     this.#auth = { token, email: p.email, userId: session.user.id!, km };
     await store.set({ auth: this.#auth });
@@ -212,10 +217,57 @@ class ExtSession {
       if (err instanceof WrongSecretKey) throw new WrongCredentials();
       throw err;
     }
+    await notePassword(auth.email).catch(() => undefined);
     await this.#saveKeys();
     this.notice = null;
     this.status = 'open';
     void vault.open(auth.userId, auth.email, { offlineCache: false });
+  }
+
+  /** Re-read whether Touch ID or a PIN can unlock, for the locked screen. */
+  async refreshQuick(): Promise<void> {
+    this.quick = stateOf(this.email ? await readRecord(this.email) : undefined);
+  }
+
+  /** Unlock with keys from Touch ID or a PIN. Needs the server session to be alive. */
+  async openWithKeys(k: Unwrapped): Promise<void> {
+    const auth = this.#auth;
+    if (!auth) {
+      wipe(k.vaultKey, k.secretKey);
+      throw new QuickUnavailable('Sign in with your master password first.');
+    }
+    const alive = await call(api.GET('/session')).then(
+      (s) => !s.mfaRequired,
+      (err: unknown) => {
+        if (err instanceof Error && 'isNetwork' in err && err.isNetwork) throw err;
+        return false;
+      },
+    );
+    if (!alive) {
+      wipe(k.vaultKey, k.secretKey);
+      await this.#ended();
+      throw new QuickUnavailable('Your session on the server ended, so sign in with your master password.');
+    }
+    try {
+      openWithVaultKey(auth.km, k.vaultKey, k.secretKey);
+    } catch {
+      wipe(k.vaultKey);
+      throw new QuickUnavailable('Quick unlock no longer matches your account. Unlock with your master password, then set it up again under Settings.');
+    } finally {
+      wipe(k.secretKey);
+    }
+    await this.#saveKeys();
+    this.notice = null;
+    this.status = 'open';
+    void vault.open(auth.userId, auth.email, { offlineCache: false });
+  }
+
+  async unlockWithPin(pin: string): Promise<void> {
+    try {
+      await this.openWithKeys(await unlockWithPin(this.email, pin));
+    } finally {
+      await this.refreshQuick();
+    }
   }
 
   async #saveKeys(): Promise<void> {
@@ -244,11 +296,13 @@ class ExtSession {
 
   #lockHere(): void {
     keys.lock();
+    void this.refreshQuick();
     this.status = this.#auth ? 'locked' : 'signin';
   }
 
   async signOut(): Promise<void> {
     if (this.#auth) await call(api.POST('/auth/logout')).catch(() => undefined);
+    if (this.email) await forgetQuick(this.email);
     await store.clear();
     this.#auth = null;
     this.#pending = null;
