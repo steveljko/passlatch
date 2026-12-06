@@ -189,16 +189,13 @@ The vault locks after 15 minutes without using the extension (configurable,
 1 minute to 4 hours) and whenever the computer's screen locks. A copied
 password is cleared after 30 seconds, even when the popup has closed.
 
-**Quick unlock.** Under the extension's *Settings → Quick unlock* you can
-unlock with **Touch ID** (Chrome on a Mac) or a **PIN** instead of the master
-password. Touch ID uses a passkey the extension makes for itself, not your
-server passkey; it opens in a small window, because the system prompt would
-close the toolbar popup. A PIN has at least 6 characters and is turned off
-after 5 wrong tries. Both only unlock: signing in again after the browser
-restarts or the server session ends (12 hours by default) still takes the
-master password, and it is asked every 14 days. While either is on, the
-extension keeps its server session alive while locked. Signing out turns
-both off.
+**PIN unlock.** Under the extension's *Settings → PIN unlock* you can
+unlock with a PIN instead of the master password. It has at least 6
+characters and is turned off after 5 wrong tries. It only unlocks: signing
+in again after the browser restarts or the server session ends (12 hours by
+default) still takes the master password, and it is asked every 14 days.
+While a PIN is on, the extension keeps its server session alive while
+locked. Signing out turns it off.
 
 ## Configuration
 
