@@ -157,13 +157,33 @@ async function touchIdPrf(credentialId: string, prfInput: Uint8Array): Promise<U
   return prf;
 }
 
+/** Which authenticator made a credential and whether it offered the PRF, for the error message. */
+function describeCredential(cred: PublicKeyCredential, prfEnabled: boolean): string {
+  const r = cred.response as AuthenticatorAttestationResponse;
+  let aaguid = 'unknown';
+  try {
+    const d = new Uint8Array(r.getAuthenticatorData());
+    aaguid = Array.from(d.subarray(37, 53), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    /* older browsers */
+  }
+  const known: Record<string, string> = {
+    fbfc3007154e4ecc8c0b6e020557d7bd: 'iCloud Keychain',
+    ea9b8d664d011d213ce4b6b48cb575d4: 'Google Password Manager',
+    adce000235bcc60a648b0b25f1f05503: 'Chrome profile on Mac',
+    '00000000000000000000000000000000': 'unnamed',
+  };
+  const transports = typeof r.getTransports === 'function' ? r.getTransports().join(',') : '?';
+  return `saved by ${known[aaguid] ?? aaguid}, attachment ${cred.authenticatorAttachment ?? '?'}, transports ${transports || 'none'}, PRF ${prfEnabled ? 'enabled but no output' : 'not offered'}`;
+}
+
 export const TOUCH_ID_UNSUPPORTED =
   'This browser cannot use Touch ID for the extension (it needs a platform passkey with the PRF extension, which Chrome on macOS has). Use a PIN instead.';
 
 /** Make the extension's own Touch ID credential and wrap the keys with it. Run in an extension tab or window. */
 export async function setupTouchId(email: string, userId: string, keys: Unwrapped): Promise<void> {
   if (typeof PublicKeyCredential === 'undefined' || !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false))) {
-    throw new QuickUnavailable(TOUCH_ID_UNSUPPORTED);
+    throw new QuickUnavailable(TOUCH_ID_UNSUPPORTED + ' (Details: the browser reports no built-in authenticator.)');
   }
   const prfInput = randomBytes(32);
   let cred: PublicKeyCredential | null;
@@ -184,7 +204,9 @@ export async function setupTouchId(email: string, userId: string, keys: Unwrappe
     })) as PublicKeyCredential | null;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'NotAllowedError') throw new QuickUnavailable('Touch ID was cancelled.');
-    if (err instanceof DOMException && (err.name === 'SecurityError' || err.name === 'NotSupportedError')) throw new QuickUnavailable(TOUCH_ID_UNSUPPORTED);
+    if (err instanceof DOMException && (err.name === 'SecurityError' || err.name === 'NotSupportedError')) {
+      throw new QuickUnavailable(`${TOUCH_ID_UNSUPPORTED} (Details: the browser refused: ${err.name}: ${err.message})`);
+    }
     throw err;
   }
   if (!cred) throw new QuickUnavailable('Touch ID was cancelled.');
@@ -193,7 +215,7 @@ export async function setupTouchId(email: string, userId: string, keys: Unwrappe
   // Some authenticators evaluate the PRF only on sign-in, not on creation.
   let prf = prfFirst(cred);
   if (!prf && ext.prf?.enabled) prf = await touchIdPrf(credentialId, prfInput);
-  if (!prf) throw new QuickUnavailable(TOUCH_ID_UNSUPPORTED);
+  if (!prf) throw new QuickUnavailable(`${TOUCH_ID_UNSUPPORTED} (Details: ${describeCredential(cred, !!ext.prf?.enabled)})`);
   const r = base(email, userId, await readRecord(email));
   const k = touchKey(prf);
   const b = bundle(keys);
