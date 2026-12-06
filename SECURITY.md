@@ -63,6 +63,21 @@ or its backups does not reveal vault contents.**
   item into an http page. It talks only to the server address it is given
   permission for. Its code ships inside the extension,
   so a compromised server cannot change it, unlike the web app's.
+- *Quick unlock in the extension.* Touch ID and PIN unlock wrap the vault
+  key and the Secret Key on that browser only, in the extension's
+  IndexedDB. Touch ID wraps them with the PRF output of a WebAuthn
+  credential the extension makes for itself (user verification required),
+  so the stored data cannot be opened without the authenticator. A PIN
+  wraps them with Argon2id (64 MiB, 3 passes) of the PIN and again with a
+  non-extractable WebCrypto key; each try is counted before it is checked
+  and five wrong tries erase it. Quick unlock never signs in: it needs a
+  live server session, whose token stays in memory, so after a browser
+  restart or the session's end the master password is needed. While it is
+  on, the extension keeps that session alive while locked, up to the
+  server's maximum session lifetime. The master password is asked every 14
+  days. A PIN does not resist malware that copies the browser's files (it
+  can try every PIN offline); that is a compromised device, which is out
+  of scope below.
 
 **What we do not protect against**
 
