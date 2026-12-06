@@ -21,13 +21,18 @@ async function lock(): Promise<void> {
 
 async function tick(): Promise<void> {
   const s = (await ext.storage.session.get(null)) as SessionState;
-  if (!s.keys) return;
+  if (!s.auth) return;
   const { autoLockMinutes, server } = await loadSettings();
   const now = Date.now();
-  if (now - (s.lastUsed ?? 0) > autoLockMinutes * 60_000) return lock();
-  // While unlocked, keep the server session from timing out, as an open
-  // web vault does with its sync.
-  if (s.auth && server && now - (s.lastPing ?? 0) > PING_EVERY_MS) {
+  if (s.keys && now - (s.lastUsed ?? 0) > autoLockMinutes * 60_000) await lock();
+  // Keep the server session from timing out while unlocked, as an open web
+  // vault does with its sync; and while locked too when Touch ID or a PIN
+  // can unlock, which need the session. It still ends at the server's
+  // maximum lifetime, and when the browser closes (the token is in memory).
+  const quick = ((await ext.storage.local.get('quickUnlock')).quickUnlock ?? {}) as Record<string, true>;
+  const unlocked = !!(await ext.storage.session.get('keys')).keys;
+  if (!unlocked && !quick[s.auth.email]) return;
+  if (server && now - (s.lastPing ?? 0) > PING_EVERY_MS) {
     await ext.storage.session.set({ lastPing: now });
     const r = await fetch(server + '/api/v1/session', {
       headers: { Authorization: `Bearer ${s.auth.token}`, 'X-Passlatch-Client': 'extension' },
