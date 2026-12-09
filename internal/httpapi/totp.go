@@ -22,19 +22,9 @@ func (s *Server) totpOrNotFound(w http.ResponseWriter) bool {
 
 // mfaMethods lists the second factors a user has set up.
 func (s *Server) mfaMethods(ctx context.Context, userID string) ([]string, error) {
+	// Passkeys are not a second factor: a passkey signs in on its own,
+	// instead of the master password, never after it.
 	out := []string{}
-	creds, err := s.store.ListWebAuthnCredentials(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	// A passkey allowed to sign in on its own replaces the master password;
-	// it is not asked for after it. Only second-factor passkeys count.
-	for i := range creds {
-		if !canSignIn(&creds[i]) {
-			out = append(out, "passkey")
-			break
-		}
-	}
 	if s.totp != nil {
 		if _, err := s.store.GetTOTP(ctx, userID); err == nil {
 			out = append(out, "totp")

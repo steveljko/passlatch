@@ -230,8 +230,6 @@ type Store interface {
 	AddWebAuthnCredential(ctx context.Context, c *WebAuthnCredential) error
 	ListWebAuthnCredentials(ctx context.Context, userID string) ([]WebAuthnCredential, error)
 	UpdateWebAuthnCredentialUse(ctx context.Context, userID, id string, signCount uint32, record []byte, at time.Time) error
-	// SetWebAuthnPRF replaces a credential's wrapped keys; nil clears one.
-	SetWebAuthnPRF(ctx context.Context, userID, id string, prfWrappedKey, prfWrappedSecretKey []byte) error
 	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
 	DeleteAllWebAuthnCredentials(ctx context.Context, userID string) error
 

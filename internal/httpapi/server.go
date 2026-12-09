@@ -261,14 +261,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "POST "+p+"account/password/finish", s.authed(authOpts{fresh: true}, s.handlePasswordFinish), small)
 	s.route(mux, "DELETE "+p+"account", s.authed(authOpts{fresh: true}, s.handleDeleteAccount), small)
 
-	s.route(mux, "POST "+p+"webauthn/register/options", s.authed(authOpts{}, s.handleWebAuthnRegisterOptions), small)
-	s.route(mux, "POST "+p+"webauthn/register/finish", s.authed(authOpts{}, s.handleWebAuthnRegisterFinish), small)
+	s.route(mux, "POST "+p+"webauthn/register/options", s.authed(authOpts{fresh: true}, s.handleWebAuthnRegisterOptions), small)
+	s.route(mux, "POST "+p+"webauthn/register/finish", s.authed(authOpts{fresh: true}, s.handleWebAuthnRegisterFinish), small)
 	s.route(mux, "POST "+p+"webauthn/login/options", s.authed(authOpts{allowPending: true}, s.handleWebAuthnLoginOptions), small)
 	s.route(mux, "POST "+p+"webauthn/login/finish", s.authed(authOpts{allowPending: true}, s.handleWebAuthnLoginFinish), small)
 	s.route(mux, "GET "+p+"webauthn/credentials", s.authed(authOpts{}, s.handleListWebAuthn), small)
 	s.route(mux, "DELETE "+p+"webauthn/credentials/{id}", s.authed(authOpts{fresh: true}, s.handleDeleteWebAuthn), small)
-	s.route(mux, "PUT "+p+"webauthn/credentials/{id}/sign-in", s.authed(authOpts{fresh: true}, s.handlePasskeySignInOn), small)
-	s.route(mux, "DELETE "+p+"webauthn/credentials/{id}/sign-in", s.authed(authOpts{}, s.handlePasskeySignInOff), small)
 
 	itemBody := int64(s.cfg.MaxItemSize)*2 + (64 << 10)
 	s.route(mux, "GET "+p+"items", s.authed(authOpts{}, s.handleSyncItems), small)

@@ -98,7 +98,10 @@ type waRegisterFinishReq struct {
 	CeremonyID    string          `json:"ceremonyId"`
 	Name          string          `json:"name"`
 	Credential    json.RawMessage `json:"credential"`
-	PRFWrappedKey []byte          `json:"prfWrappedKey,omitempty"`
+	PRFWrappedKey []byte          `json:"prfWrappedKey"`
+	// PRFWrappedSecretKey: every passkey signs in on its own, so it carries
+	// the Secret Key too (wrapped by the client with its PRF output).
+	PRFWrappedSecretKey []byte `json:"prfWrappedSecretKey"`
 }
 
 func (s *Server) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Request, p *principal) {
@@ -118,11 +121,14 @@ func (s *Server) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Req
 		errBadRequest(w, "name is too long")
 		return
 	}
-	if req.PRFWrappedKey != nil {
-		if err := sized("prfWrappedKey", req.PRFWrappedKey, 16, 1024); err != nil {
-			errBadRequest(w, err.Error())
-			return
-		}
+	// A passkey without PRF cannot unlock the vault, so it is not accepted.
+	if err := sized("prfWrappedKey", req.PRFWrappedKey, 16, 1024); err != nil {
+		errBadRequest(w, err.Error())
+		return
+	}
+	if err := sized("prfWrappedSecretKey", req.PRFWrappedSecretKey, 16, 1024); err != nil {
+		errBadRequest(w, err.Error())
+		return
 	}
 	c, ok := s.ceremony.Take(req.CeremonyID)
 	if !ok || c.kind != ceremonyRegister || c.userID != p.User.ID || c.sessionID != p.Session.ID {
@@ -155,7 +161,8 @@ func (s *Server) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Req
 	}
 	sc := &store.WebAuthnCredential{
 		UserID: p.User.ID, CredentialID: cred.ID, PublicKey: cred.PublicKey, SignCount: cred.Authenticator.SignCount,
-		Transports: transports, Record: record, PRFWrappedKey: req.PRFWrappedKey, Name: name,
+		Transports: transports, Record: record, PRFWrappedKey: req.PRFWrappedKey,
+		PRFWrappedSecretKey: req.PRFWrappedSecretKey, Name: name,
 	}
 	if err := s.store.AddWebAuthnCredential(r.Context(), sc); err != nil {
 		s.storeError(w, r, err)

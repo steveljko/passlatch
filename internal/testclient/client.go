@@ -477,8 +477,9 @@ func (c *Client) ChangePassword(newPassword string) *Response {
 
 // --- WebAuthn -----------------------------------------------------------
 
-// AddPasskey registers a virtual passkey.
-func (c *Client) AddPasskey(name string, prfWrapped []byte) *Response {
+// AddPasskey registers a virtual passkey with the keys it wraps (any bytes:
+// the server cannot tell).
+func (c *Client) AddPasskey(name string, prfWrapped, secretWrapped []byte) *Response {
 	c.T.Helper()
 	var opts struct {
 		CeremonyID string          `json:"ceremonyId"`
@@ -494,6 +495,9 @@ func (c *Client) AddPasskey(name string, prfWrapped []byte) *Response {
 	body := map[string]any{"ceremonyId": opts.CeremonyID, "name": name, "credential": json.RawMessage(att)}
 	if prfWrapped != nil {
 		body["prfWrappedKey"] = prfWrapped
+	}
+	if secretWrapped != nil {
+		body["prfWrappedSecretKey"] = secretWrapped
 	}
 	r := c.Do("POST", "/api/v1/webauthn/register/finish", body)
 	if r.Status == 201 {

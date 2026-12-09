@@ -245,21 +245,6 @@ func (s *Store) UpdateWebAuthnCredentialUse(ctx context.Context, userID, id stri
 	return nil
 }
 
-func (s *Store) SetWebAuthnPRF(ctx context.Context, userID, id string, prfWrappedKey, prfWrappedSecretKey []byte) error {
-	if !ValidID(id) {
-		return store.ErrNotFound
-	}
-	n, err := s.conn(ctx).execN(`UPDATE webauthn_creds SET prf_wrapped_key = ?, prf_wrapped_secret_key = ?
-		WHERE id = ? AND user_id = ?`, prfWrappedKey, prfWrappedSecretKey, id, userID)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return store.ErrNotFound
-	}
-	return nil
-}
-
 func (s *Store) DeleteWebAuthnCredential(ctx context.Context, userID, id string) error {
 	if !ValidID(id) {
 		return store.ErrNotFound

@@ -273,7 +273,8 @@ func testWebAuthn(t *testing.T, s store.Store) {
 	ctx := context.Background()
 	u := mkUser(t, s, store.RoleUser)
 	c := &store.WebAuthnCredential{UserID: u.ID, CredentialID: []byte("cred"), PublicKey: []byte("pub"),
-		SignCount: 1, Transports: []string{"usb"}, Record: []byte(`{}`), Name: "key"}
+		SignCount: 1, Transports: []string{"usb"}, Record: []byte(`{}`), Name: "key",
+		PRFWrappedKey: []byte("vault"), PRFWrappedSecretKey: []byte("secret")}
 	must(t, s.AddWebAuthnCredential(ctx, c))
 	dup := *c
 	dup.ID = ""
@@ -281,22 +282,11 @@ func testWebAuthn(t *testing.T, s store.Store) {
 	must(t, s.UpdateWebAuthnCredentialUse(ctx, u.ID, c.ID, 7, []byte(`{"x":1}`), sqlstore.Now()))
 	list, err := s.ListWebAuthnCredentials(ctx, u.ID)
 	must(t, err)
-	if len(list) != 1 || list[0].SignCount != 7 || list[0].LastUsedAt == nil || list[0].Transports[0] != "usb" {
+	if len(list) != 1 || list[0].SignCount != 7 || list[0].LastUsedAt == nil || list[0].Transports[0] != "usb" ||
+		string(list[0].PRFWrappedKey) != "vault" || string(list[0].PRFWrappedSecretKey) != "secret" {
 		t.Fatalf("%+v", list)
 	}
 	other := mkUser(t, s, store.RoleUser)
-	// Wrapped keys: set both, then clear one; never another user's.
-	must(t, s.SetWebAuthnPRF(ctx, u.ID, c.ID, []byte("vault"), []byte("secret")))
-	wantErr(t, s.SetWebAuthnPRF(ctx, other.ID, c.ID, nil, nil), store.ErrNotFound)
-	list, _ = s.ListWebAuthnCredentials(ctx, u.ID)
-	if string(list[0].PRFWrappedKey) != "vault" || string(list[0].PRFWrappedSecretKey) != "secret" {
-		t.Fatalf("%+v", list[0])
-	}
-	must(t, s.SetWebAuthnPRF(ctx, u.ID, c.ID, []byte("vault"), nil))
-	list, _ = s.ListWebAuthnCredentials(ctx, u.ID)
-	if string(list[0].PRFWrappedKey) != "vault" || list[0].PRFWrappedSecretKey != nil {
-		t.Fatalf("%+v", list[0])
-	}
 	wantErr(t, s.DeleteWebAuthnCredential(ctx, other.ID, c.ID), store.ErrNotFound)
 	must(t, s.DeleteWebAuthnCredential(ctx, u.ID, c.ID))
 }

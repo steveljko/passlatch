@@ -26,47 +26,41 @@ func device(env *testclient.Env, admin *testclient.Client) *testclient.Client {
 	return c
 }
 
+var (
+	vaultWrap  = bytes.Repeat([]byte{7}, 72)
+	secretWrap = bytes.Repeat([]byte{9}, 56)
+)
+
 func TestPasskeySignIn(t *testing.T) {
 	forEachDriver(t, func(t *testing.T, driver string) {
 		env, admin := setupServer(t, driver, "single", nil)
 		ct, nonce, wrapped, _ := admin.EncryptItem("opened with a passkey")
 		admin.Must(201, "POST", "/api/v1/items", map[string]any{"ciphertext": ct, "nonce": nonce, "wrappedItemKey": wrapped}, nil)
-		vaultWrap := bytes.Repeat([]byte{7}, 72)
-		secretWrap := bytes.Repeat([]byte{9}, 56)
-		if r := admin.AddPasskey("Touch ID", vaultWrap); r.Status != 201 {
+
+		// A passkey must come with both wrapped keys: one that cannot unlock
+		// the vault is refused.
+		if r := admin.AddPasskey("no PRF", nil, nil); r.Status != 400 {
+			t.Fatalf("passkey without wrapped keys: %d %s", r.Status, r.Body)
+		}
+		if r := admin.AddPasskey("half", vaultWrap, nil); r.Status != 400 {
+			t.Fatalf("passkey without the Secret Key: %d %s", r.Status, r.Body)
+		}
+		if r := admin.AddPasskey("Touch ID", vaultWrap, secretWrap); r.Status != 201 {
 			t.Fatalf("add passkey: %d %s", r.Status, r.Body)
 		}
 		var list passkeyList
 		admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
 		pk := list.Credentials[0]
-		if !pk.PRFUnlock || pk.SignIn {
-			t.Fatalf("%+v", pk)
+		if len(list.Credentials) != 1 || !pk.PRFUnlock || !pk.SignIn {
+			t.Fatalf("%+v", list.Credentials)
 		}
 		if raw, _ := base64.RawURLEncoding.DecodeString(pk.CredentialID); !bytes.Equal(raw, admin.Cred.ID) {
 			t.Fatalf("credentialId %q", pk.CredentialID)
 		}
 
-		// As a second factor it is asked for after the master password.
-		if _, si := env.Client(admin.Email, admin.Password).Login(admin.Password); !si.MFARequired {
-			t.Fatal("a second-factor passkey must be asked for")
-		}
-
-		// A second-factor passkey cannot sign in on its own.
-		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 401 || !bytes.Contains(r.Body, []byte("passkey_not_for_sign_in")) {
-			t.Fatalf("second-factor passkey: %d %s", r.Status, r.Body)
-		}
-
-		// Allowing sign-in: both wrapped keys, sized; another user's id is not found.
-		admin.Must(400, "PUT", "/api/v1/webauthn/credentials/"+pk.ID+"/sign-in", map[string]any{"prfWrappedKey": vaultWrap}, nil)
-		admin.Must(404, "PUT", "/api/v1/webauthn/credentials/nope/sign-in", map[string]any{"prfWrappedKey": vaultWrap, "prfWrappedSecretKey": secretWrap}, nil)
-		admin.Must(204, "PUT", "/api/v1/webauthn/credentials/"+pk.ID+"/sign-in", map[string]any{"prfWrappedKey": vaultWrap, "prfWrappedSecretKey": secretWrap}, nil)
-		admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
-		if !list.Credentials[0].SignIn {
-			t.Fatalf("%+v", list.Credentials[0])
-		}
-		// Now it is an alternative to the master password, not a step after it.
+		// Either one is enough: the master password is not followed by the passkey.
 		if _, si := env.Client(admin.Email, admin.Password).Login(admin.Password); si.MFARequired || si.Keys == nil {
-			t.Fatalf("password sign-in still asks for the sign-in passkey: %+v", si)
+			t.Fatalf("password sign-in asked for the passkey: %+v", si)
 		}
 		var acct struct {
 			MFAMethods []string `json:"mfaMethods"`
@@ -76,9 +70,7 @@ func TestPasskeySignIn(t *testing.T) {
 			t.Fatalf("mfaMethods %v", acct.MFAMethods)
 		}
 
-		// An authenticator app does not get in the way: the passkey is both factors.
-		enableTOTP(t, admin)
-
+		// Or the passkey alone.
 		dev := device(env, admin)
 		r, got := dev.PasskeySignIn()
 		if r.Status != 200 {
@@ -95,7 +87,17 @@ func TestPasskeySignIn(t *testing.T) {
 		}
 		dev.Must(200, "GET", "/api/v1/items", nil, nil)
 
-		// The extension gets a bearer token instead.
+		// An authenticator app is a second step after the password, but the
+		// passkey still signs in alone: it is both factors.
+		enableTOTP(t, admin)
+		if _, si := env.Client(admin.Email, admin.Password).Login(admin.Password); !si.MFARequired {
+			t.Fatal("the authenticator app must be asked for after the password")
+		}
+		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 200 {
+			t.Fatalf("passkey sign-in with an authenticator app: %d", r.Status)
+		}
+
+		// The extension gets a bearer token instead of a cookie.
 		ext := device(env, admin)
 		ext.HTTP.Jar = nil
 		ext.Header = map[string][]string{"X-Passlatch-Client": {"extension"}, "Origin": {"chrome-extension://abcdefghijklmnop"}}
@@ -111,25 +113,7 @@ func TestPasskeySignIn(t *testing.T) {
 		}
 		nouv.Authn.Options.UserNotVerified = false
 
-		// Turning it off keeps vault unlock and ends passkey sign-in.
-		admin.Must(204, "DELETE", "/api/v1/webauthn/credentials/"+pk.ID+"/sign-in", nil, nil)
-		admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
-		if !list.Credentials[0].PRFUnlock || list.Credentials[0].SignIn {
-			t.Fatalf("%+v", list.Credentials[0])
-		}
-		var acct2 struct {
-			MFAMethods []string `json:"mfaMethods"`
-		}
-		admin.Must(200, "GET", "/api/v1/account", nil, &acct2)
-		if len(acct2.MFAMethods) != 2 { // a second factor again, next to the app
-			t.Fatalf("mfaMethods %v", acct2.MFAMethods)
-		}
-		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 401 {
-			t.Fatalf("after turning it off: %d", r.Status)
-		}
-
-		// A passkey that is not this server's, or was removed, gets nothing.
-		admin.Must(204, "PUT", "/api/v1/webauthn/credentials/"+pk.ID+"/sign-in", map[string]any{"prfWrappedKey": vaultWrap, "prfWrappedSecretKey": secretWrap}, nil)
+		// A removed passkey gets nothing.
 		admin.Must(204, "DELETE", "/api/v1/webauthn/credentials/"+pk.ID, nil, nil)
 		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 401 || !bytes.Contains(r.Body, []byte("login_failed")) {
 			t.Fatalf("removed passkey: %d %s", r.Status, r.Body)
@@ -137,20 +121,18 @@ func TestPasskeySignIn(t *testing.T) {
 	})
 }
 
-func TestPasskeySignInNeedsFreshAuth(t *testing.T) {
+func TestAddingAPasskeyNeedsFreshAuth(t *testing.T) {
 	env, admin := setupServer(t, "sqlite", "single", nil)
 	si := admin.MustLogin()
-	admin.AddPasskey("Touch ID", bytes.Repeat([]byte{7}, 72))
-	var list passkeyList
-	admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
 	if err := env.App.Store.MarkSessionAuthenticated(context.Background(), si.SessionID, time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	r := admin.Do("PUT", "/api/v1/webauthn/credentials/"+list.Credentials[0].ID+"/sign-in",
-		map[string]any{"prfWrappedKey": bytes.Repeat([]byte{7}, 72), "prfWrappedSecretKey": bytes.Repeat([]byte{9}, 56)})
-	if r.ErrorCode() != "reauth_required" {
+	// A stolen session alone must not be able to add a way in.
+	if r := admin.Do("POST", "/api/v1/webauthn/register/options", map[string]any{}); r.ErrorCode() != "reauth_required" {
 		t.Fatalf("%d %s", r.Status, r.Body)
 	}
-	// Turning it off needs no fresh sign-in: it only takes access away.
-	admin.Must(204, "DELETE", "/api/v1/webauthn/credentials/"+list.Credentials[0].ID+"/sign-in", nil, nil)
+	admin.MustLogin()
+	if r := admin.AddPasskey("Touch ID", vaultWrap, secretWrap); r.Status != 201 {
+		t.Fatalf("after a fresh sign-in: %d %s", r.Status, r.Body)
+	}
 }

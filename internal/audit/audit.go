@@ -26,8 +26,6 @@ const (
 	PasskeyRemoved        = "passkey_removed"
 	PasskeyUnlock         = "passkey_unlock"
 	PasskeySignIn         = "passkey_sign_in"
-	PasskeySignInOn       = "passkey_sign_in_on"
-	PasskeySignInOff      = "passkey_sign_in_off"
 	TOTPAdded             = "totp_added"
 	TOTPRemoved           = "totp_removed"
 	PasswordChanged       = "password_changed"

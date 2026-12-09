@@ -15,8 +15,8 @@ import (
 	"github.com/steveljko/passlatch/internal/store"
 )
 
-// Passkey sign-in: a passkey the user has allowed for it replaces the master
-// password, the Secret Key and the second factor. It is safe on its own
+// Passkey sign-in: a passkey replaces the master password, the Secret Key
+// and the second factor. It is safe on its own
 // only because:
 //   - user verification (Touch ID, a device PIN) is required, so the
 //     passkey is already two factors;
@@ -24,8 +24,8 @@ import (
 //     key and the Secret Key with a key from the passkey's PRF output, which
 //     never reaches the server. The server hands back what it cannot open.
 //
-// A passkey that is only a second factor (no wrapped Secret Key) cannot sign
-// in here.
+// A passkey without a wrapped Secret Key (from before every passkey signed
+// in) cannot sign in here.
 
 // base64URL marshals as unpadded base64url, the encoding WebAuthn uses.
 type base64URL []byte
@@ -170,56 +170,4 @@ func (s *Server) handlePasskeySignInFinish(w http.ResponseWriter, r *http.Reques
 		"prfWrappedKey":       used.PRFWrappedKey,
 		"prfWrappedSecretKey": used.PRFWrappedSecretKey,
 	})
-}
-
-type passkeySignInOnReq struct {
-	PRFWrappedKey       []byte `json:"prfWrappedKey"`
-	PRFWrappedSecretKey []byte `json:"prfWrappedSecretKey"`
-}
-
-// handlePasskeySignInOn allows a passkey to sign in. It needs a fresh sign-in
-// with the master password: from then on, the passkey alone opens the account.
-func (s *Server) handlePasskeySignInOn(w http.ResponseWriter, r *http.Request, p *principal) {
-	var req passkeySignInOnReq
-	if !decode(w, r, &req) {
-		return
-	}
-	if err := sized("prfWrappedKey", req.PRFWrappedKey, 16, 1024); err != nil {
-		errBadRequest(w, err.Error())
-		return
-	}
-	if err := sized("prfWrappedSecretKey", req.PRFWrappedSecretKey, 16, 1024); err != nil {
-		errBadRequest(w, err.Error())
-		return
-	}
-	if err := s.store.SetWebAuthnPRF(r.Context(), p.User.ID, r.PathValue("id"), req.PRFWrappedKey, req.PRFWrappedSecretKey); err != nil {
-		s.storeError(w, r, err)
-		return
-	}
-	s.audit.Record(r.Context(), audit.Event{UserID: p.User.ID, Action: audit.PasskeySignInOn, IP: s.clientIP(r)})
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// handlePasskeySignInOff makes a passkey a second factor again: it drops the
-// wrapped Secret Key and keeps vault unlock.
-func (s *Server) handlePasskeySignInOff(w http.ResponseWriter, r *http.Request, p *principal) {
-	ctx := r.Context()
-	list, err := s.store.ListWebAuthnCredentials(ctx, p.User.ID)
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	id := r.PathValue("id")
-	for i := range list {
-		if list[i].ID == id {
-			if err := s.store.SetWebAuthnPRF(ctx, p.User.ID, id, list[i].PRFWrappedKey, nil); err != nil {
-				s.storeError(w, r, err)
-				return
-			}
-			s.audit.Record(ctx, audit.Event{UserID: p.User.ID, Action: audit.PasskeySignInOff, IP: s.clientIP(r)})
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-	}
-	s.storeError(w, r, store.ErrNotFound)
 }

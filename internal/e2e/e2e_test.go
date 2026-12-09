@@ -77,26 +77,22 @@ func run(t *testing.T, driver string) {
 		t.Fatalf("wrong password: %d", r.Status)
 	}
 
-	// 4. WebAuthn as the second factor, with a virtual authenticator.
+	// 4. A passkey, with a virtual authenticator: it signs in on its own,
+	// and the master password alone still does too.
 	prfWrapped := bytes.Repeat([]byte{9}, 48)
-	if r := alice.AddPasskey("virtual key", prfWrapped); r.Status != 201 {
+	if r := alice.AddPasskey("virtual key", prfWrapped, bytes.Repeat([]byte{8}, 48)); r.Status != 201 {
 		t.Fatalf("add passkey: %d %s", r.Status, r.Body)
 	}
 	alice.Must(204, "POST", "/api/v1/auth/logout", nil, nil)
 	alice.CSRF = ""
 	r, si := alice.Login(alice.Password)
-	if r.Status != 200 || !si.MFARequired || si.Keys != nil {
-		t.Fatalf("expected MFA step without keys: %d %+v", r.Status, si)
+	if r.Status != 200 || si.MFARequired || si.Keys == nil {
+		t.Fatalf("the master password alone must sign in: %d %+v", r.Status, si)
 	}
-	if r := alice.Do("GET", "/api/v1/items", nil); r.Status != 401 || r.ErrorCode() != "mfa_required" {
-		t.Fatalf("pending session reached items: %d", r.Status)
-	}
-	preMFACookie := alice.SessionCookie()
-	if r := alice.PasskeyLogin(); r.Status != 200 {
-		t.Fatalf("passkey login: %d %s", r.Status, r.Body)
-	}
-	if alice.SessionCookie() == preMFACookie {
-		t.Fatal("session token must rotate after the second factor")
+	byPasskey := env.Client(alice.Email, "")
+	byPasskey.Authn, byPasskey.Cred = alice.Authn, alice.Cred
+	if r, got := byPasskey.PasskeySignIn(); r.Status != 200 || !bytes.Equal(got.PRFWrappedKey, prfWrapped) {
+		t.Fatalf("passkey sign-in: %d %s", r.Status, r.Body)
 	}
 	// Passkey unlock on a full session returns the PRF-wrapped key.
 	if r := alice.PasskeyLogin(); r.Status != 200 || !bytes.Contains(r.Body, []byte(`"prfWrappedKey"`)) {
@@ -116,9 +112,6 @@ func run(t *testing.T, driver string) {
 	phone := env.Client(alice.Email, alice.Password)
 	phone.Authn, phone.Cred = alice.Authn, alice.Cred
 	phone.MustLogin()
-	if r := phone.PasskeyLogin(); r.Status != 200 {
-		t.Fatalf("phone mfa: %d %s", r.Status, r.Body)
-	}
 	var full syncResp
 	phone.Must(200, "GET", "/api/v1/items", nil, &full)
 	if len(full.Items) != 1 || phone.DecryptItem(&full.Items[0]) != plaintext {
@@ -246,11 +239,8 @@ func run(t *testing.T, driver string) {
 	}
 	fresh := env.Client(alice.Email, alice.Password)
 	fresh.Authn, fresh.Cred = alice.Authn, alice.Cred
-	if _, si := fresh.Login(alice.Password); si == nil || !si.MFARequired {
-		t.Fatal("new password must work and still require the passkey")
-	}
-	if r := fresh.PasskeyLogin(); r.Status != 200 {
-		t.Fatalf("mfa after password change: %d", r.Status)
+	if _, si := fresh.Login(alice.Password); si == nil || si.MFARequired || si.Keys == nil {
+		t.Fatal("the new password must work")
 	}
 	var mine testclient.Item
 	fresh.Must(200, "GET", "/api/v1/items/"+created.ID, nil, &mine)
