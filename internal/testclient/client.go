@@ -504,6 +504,38 @@ func (c *Client) AddPasskey(name string, prfWrapped []byte) *Response {
 	return r
 }
 
+// PasskeySignInResult is what a passkey sign-in hands back.
+type PasskeySignInResult struct {
+	Session             SessionInfo `json:"session"`
+	PRFWrappedKey       []byte      `json:"prfWrappedKey"`
+	PRFWrappedSecretKey []byte      `json:"prfWrappedSecretKey"`
+}
+
+// PasskeySignIn signs in with the virtual passkey alone, no password.
+func (c *Client) PasskeySignIn() (*Response, PasskeySignInResult) {
+	c.T.Helper()
+	var opts struct {
+		CeremonyID string          `json:"ceremonyId"`
+		Options    json.RawMessage `json:"options"`
+	}
+	var out PasskeySignInResult
+	c.Must(200, "POST", "/api/v1/auth/passkey/options", map[string]any{}, &opts)
+	parsed, err := virtualwebauthn.ParseAssertionOptions(string(opts.Options))
+	if err != nil {
+		c.T.Fatal(err)
+	}
+	if len(parsed.AllowCredentials) != 0 || c.Cred == nil {
+		c.T.Fatalf("want a discoverable request and a passkey: %+v", parsed)
+	}
+	asr := virtualwebauthn.CreateAssertionResponse(c.RP, c.Authn, *c.Cred, *parsed)
+	r := c.Do("POST", "/api/v1/auth/passkey/finish", map[string]any{"ceremonyId": opts.CeremonyID, "credential": json.RawMessage(asr)})
+	if r.Status == 200 {
+		r.JSON(c.T, &out)
+		c.CSRF = out.Session.CSRFToken
+	}
+	return r, out
+}
+
 // PasskeyLogin completes the second factor (or a passkey unlock).
 func (c *Client) PasskeyLogin() *Response {
 	c.T.Helper()

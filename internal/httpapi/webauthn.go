@@ -294,12 +294,17 @@ func (s *Server) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reques
 }
 
 type credJSON struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Transports []string   `json:"transports"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	PRFUnlock  bool       `json:"prfUnlock"`
+	ID string `json:"id"`
+	// CredentialID is the authenticator's id for it (base64url), for asking
+	// that passkey for its PRF output.
+	CredentialID base64URL  `json:"credentialId"`
+	Name         string     `json:"name"`
+	Transports   []string   `json:"transports"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	LastUsedAt   *time.Time `json:"lastUsedAt,omitempty"`
+	PRFUnlock    bool       `json:"prfUnlock"`
+	// SignIn: the passkey may sign in on its own, without the master password.
+	SignIn bool `json:"signIn"`
 }
 
 func credJSONOf(c *store.WebAuthnCredential) credJSON {
@@ -307,8 +312,8 @@ func credJSONOf(c *store.WebAuthnCredential) credJSON {
 	if tr == nil {
 		tr = []string{}
 	}
-	return credJSON{ID: c.ID, Name: c.Name, Transports: tr, CreatedAt: c.CreatedAt, LastUsedAt: c.LastUsedAt,
-		PRFUnlock: len(c.PRFWrappedKey) > 0}
+	return credJSON{ID: c.ID, CredentialID: c.CredentialID, Name: c.Name, Transports: tr, CreatedAt: c.CreatedAt,
+		LastUsedAt: c.LastUsedAt, PRFUnlock: len(c.PRFWrappedKey) > 0, SignIn: canSignIn(c)}
 }
 
 func (s *Server) handleListWebAuthn(w http.ResponseWriter, r *http.Request, p *principal) {

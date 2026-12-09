@@ -142,6 +142,7 @@ type ceremonyKind int
 const (
 	ceremonyRegister ceremonyKind = iota + 1
 	ceremonyLogin
+	ceremonySignIn // a passkey signing in on its own: no user or session yet
 )
 
 type pendingCeremony struct {
