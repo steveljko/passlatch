@@ -44,23 +44,20 @@ or its backups does not reveal vault contents.**
 - *Someone keeping access after removal.* Removing a person re-encrypts the
   item under a new key for everyone who keeps access. What they already
   saw they may have kept, so change the password itself too.
-- *Passkey sign-in* (opt in per passkey). A passkey allowed to sign in
-  replaces the master password, the Secret Key and the second factor. The
-  server keeps the vault key and the Secret Key wrapped (XChaCha20-Poly1305,
-  bound to the credential id) with keys derived by HKDF from the passkey's
-  PRF output, which the server never receives; a database or backup leak
-  therefore still reveals nothing, and there is nothing to guess offline.
-  The sign-in is a discoverable assertion with user verification required
-  and checked on the server, so the request names no account and a passkey
-  without Touch ID or a PIN is refused. Allowing it needs a fresh sign-in
-  with the master password; turning it off does not. Such a passkey is an
-  alternative to the master password, not a second factor after it: if it
-  is the only one, the master password and Secret Key sign in without a
-  second step (keep an authenticator app or a second-factor passkey for
-  one). Anyone who has the
-  passkey and can pass its verification (for example a synced passkey on a
-  compromised Apple or Google account with the device passcode) gets the
-  whole vault, as with the master password and Secret Key together.
+- *Passkey sign-in.* A passkey replaces the master password, the Secret
+  Key and the second factor; it is never a second step after the master
+  password. The server keeps the vault key and the Secret Key wrapped
+  (XChaCha20-Poly1305, bound to the credential id) with keys derived by HKDF
+  from the passkey's PRF output, which the server never receives; a
+  database or backup leak still reveals nothing, and there is nothing to
+  guess offline. Passkeys without PRF are refused. The sign-in is a
+  discoverable assertion with user verification required and checked on
+  the server, so the request names no account and a passkey without Touch
+  ID or a PIN is refused. Adding a passkey needs a fresh sign-in with the
+  master password, so a stolen session cannot add a way in. Anyone who has
+  the passkey and can pass its verification (for example a synced passkey
+  on a compromised Apple or Google account with the device passcode) gets
+  the whole vault, as with the master password and Secret Key together.
 - *Someone claiming a fresh server.* Setup requires a one-time token from the
   logs or the data volume, and is closed for good once done.
 

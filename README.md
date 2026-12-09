@@ -123,31 +123,24 @@ Or pre-set a token with a secret: `PASSLATCH_SETUP_TOKEN_FILE=/run/secrets/setup
 
 ## Signing in with a passkey
 
-A passkey can replace the master password. Add one under *Settings →
-Security*, then choose **Use to sign in** and confirm with your master
-password. From then on **Sign in with a passkey** on the sign-in page signs
-in and unlocks the vault with Touch ID (or the device PIN) alone, on any
-device that has that passkey: no master password, Secret Key or
-authenticator code.
+Sign in with **either** the master password **or** a passkey. A passkey is
+never a second step after the master password. Add one under *Settings →
+Security* (it asks for your master password); from then on **Sign in with a
+passkey** signs in and unlocks the vault with Touch ID or the device PIN
+alone, on any device that has the passkey.
 
-- The passkey must support the WebAuthn PRF extension (iCloud Keychain,
-  Google Password Manager, recent security keys; not Chrome's own local
-  profile store). Its PRF output, which never leaves the device, wraps the
-  vault key and the Secret Key that the server keeps for it, so a stolen
-  database or backup still reveals nothing.
-- User verification is required every time, so the passkey is already
-  two factors and no second step is asked for.
-- Either one is enough: once a passkey may sign in, signing in with the
-  master password no longer asks for it. Passkeys that are only a second
-  factor, and an authenticator app, are still asked for after the master
+- Only passkeys with the WebAuthn PRF extension are accepted (iCloud
+  Keychain, Google Password Manager, recent security keys; not Chrome's own
+  profile store). Its PRF output never leaves the device and wraps the vault
+  key and Secret Key the server keeps for it, so a stolen database or backup
+  still reveals nothing.
+- A synced passkey is as safe as the account it syncs with plus your device
+  passcode. Keep the master password and Emergency Kit for when you don't
+  have it.
+- An authenticator app, if you add one, is still asked for after the master
   password.
-- A synced passkey is as safe as the account it syncs with (Apple or
-  Google) plus your device passcode.
-- Keep the master password and Emergency Kit: they are how you get in
-  without the passkey. **Stop sign-in** turns it back into a second factor.
-- Passkeys belong to the server's address. Use a stable HTTPS name (for
-  example a Tailscale name), not an IP address; moving to a new address
-  means adding the passkey again. The browser extension cannot use them.
+- Passkeys belong to the server's address: use a stable HTTPS name, not an
+  IP address. The browser extension cannot use them.
 
 ## Single and multi user
 
@@ -211,8 +204,8 @@ example `http://192.168.1.20:8080`) and allow the extension to talk to it.
 Sign in with your email and master password; a browser used for the first
 time also needs the Secret Key, which it then keeps encrypted. If you use
 an authenticator app, it asks for a code. Passkeys cannot be used in the
-extension (they belong to your server's own page): add an authenticator app
-under *Settings → Security* if passkeys are your only second factor.
+extension (they belong to your server's own page); they never block the
+master password there either.
 
 The vault locks after 15 minutes without using the extension (configurable,
 1 minute to 4 hours) and whenever the computer's screen locks. A copied
@@ -480,10 +473,10 @@ deploy/              Containerfile, compose.yaml, passlatch.container, Caddyfile
   sticky sessions for `/api/v1/auth/*`, `/api/v1/setup*` and
   `/api/v1/webauthn/*`; the limiter is an interface so a shared store can
   be added.
-- Second factors are passkeys and authenticator apps (TOTP: SHA-1, six
+- The only second factor is an authenticator app (TOTP: SHA-1, six
   digits, 30 seconds). There are no recovery codes: an admin can reset a
   user's second factors (the master password is still required). On a
-  single-user server nobody can, so set up two of them.
+  single-user server nobody can, so keep its setup key safe.
 - The strict Content-Security-Policy (`default-src 'self'`, no inline
   scripts, `require-trusted-types-for 'script'`) applies to the front end
   too. It allows `'wasm-unsafe-eval'` for the OPAQUE and libsodium
