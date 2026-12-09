@@ -3,6 +3,9 @@
   import { MIN_PIN_LENGTH, PinErased, QuickUnavailable, WrongPin } from '../lib/quick';
   import { NeedSecretKey, session } from '../lib/session.svelte';
 
+  /** Inside a web page (menu, save bar): smaller, and no signing out. */
+  let { embedded = false }: { embedded?: boolean } = $props();
+
   let password = $state('');
   let pin = $state('');
   let busy = $state(false);
@@ -30,7 +33,7 @@
   }
 </script>
 
-<form class="f" onsubmit={submit}>
+<form class="f" class:embedded onsubmit={submit}>
   <h1 class="display">Locked</h1>
   <p class="muted">{session.email}</p>
   {#if session.quick.due && session.quick.pin}
@@ -54,7 +57,7 @@
       {usePassword ? 'Use PIN instead' : 'Use master password instead'}
     </button>
   {/if}
-  <button type="button" class="link" onclick={() => void session.signOut()}>Sign out</button>
+  {#if !embedded}<button type="button" class="link" onclick={() => void session.signOut()}>Sign out</button>{/if}
 </form>
 
 <style>
@@ -67,6 +70,13 @@
   h1 {
     margin: 0;
     font-size: 22px;
+  }
+  .embedded {
+    padding: 12px 10px 10px;
+    gap: 6px;
+  }
+  .embedded h1 {
+    font-size: 17px;
   }
   p {
     margin: 0 0 6px;
