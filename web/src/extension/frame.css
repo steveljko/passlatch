@@ -1,0 +1,12 @@
+/* The menu and the save bar: extension pages framed in a web page. */
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  overflow: hidden;
+}
+body {
+  border-radius: 12px;
+}

@@ -11,25 +11,30 @@ const testHosts = process.env.PASSLATCH_EXT_TEST_HOSTS?.split(',').filter(Boolea
 const { version } = JSON.parse(readFileSync(resolve(here, 'package.json'), 'utf8'));
 
 execFileSync('npx', ['vite', 'build', '-c', 'vite.extension.config.ts', '--logLevel', 'warn', '--outDir', resolve(out, 'build')], { cwd: here, stdio: 'inherit' });
+execFileSync('npx', ['vite', 'build', '-c', 'vite.content.config.ts', '--logLevel', 'warn', '--outDir', resolve(out, 'build')], { cwd: here, stdio: 'inherit' });
 
 const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' };
 const common = {
   manifest_version: 3,
   name: 'passlatch',
   short_name: 'passlatch',
-  description: 'Your self-hosted passlatch vault in the toolbar: search, copy and one-time codes.',
+  description: 'Your self-hosted passlatch vault in the toolbar and in login fields: fill, save, copy and one-time codes.',
   version,
   icons,
   action: { default_popup: 'popup.html', default_title: 'passlatch', default_icon: icons },
   options_ui: { page: 'options.html', open_in_tab: true },
   // Nothing on web pages until you ask: opening the popup lets it read the
   // current tab's address and, when you press Fill, fill that tab (activeTab
-  // with scripting). It talks only to the server you allow.
+  // with scripting). It talks only to the server you allow. The button in
+  // login fields and the save offer are off until turned on in the
+  // settings, which asks for the optional permission for all sites.
   permissions: ['storage', 'alarms', 'idle', 'activeTab', 'scripting', 'clipboardWrite'],
   commands: {
     _execute_action: { suggested_key: { default: 'Ctrl+Shift+L', mac: 'Command+Shift+L' }, description: 'Open passlatch (then Enter fills this site)' },
   },
   optional_host_permissions: ['http://*/*', 'https://*/*'],
+  // The menu and save bar are framed in web pages by the in-page script.
+  web_accessible_resources: [{ resources: ['menu.html', 'save.html'], matches: ['http://*/*', 'https://*/*'] }],
   ...(testHosts.length ? { host_permissions: testHosts } : {}),
   content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
 };

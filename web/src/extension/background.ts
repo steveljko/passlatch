@@ -1,10 +1,15 @@
 // The background script: auto-lock, locking with the screen, keeping an
-// unlocked session alive, and clearing copied secrets after their time.
-// It never sees a master password; it only removes keys from storage.
+// unlocked session alive, clearing copied secrets after their time, and the
+// go-between for the in-page features (logins typed into a page, waiting for
+// the save bar). It never sees a master password or the vault; it only
+// removes keys from storage.
 import { ext } from './lib/browser';
+import * as capture from './lib/capture';
 import { clearClipboardHere } from './lib/clear';
+import { syncInline } from './lib/inline';
+import type { FromFrame, FromPage, WhoAmI } from './lib/inline-messages';
 import type { Message, SessionState } from './lib/messages';
-import { loadSettings } from './lib/settings';
+import { loadSettings, serverOrigin } from './lib/settings';
 
 const TICK = 'tick';
 const CLIP = 'clipboard';
@@ -16,6 +21,7 @@ async function ensureTick(): Promise<void> {
 
 async function lock(): Promise<void> {
   await ext.storage.session.remove('keys');
+  await capture.forgetAll();
   if (await ext.alarms.get(CLIP)) await clearClipboard();
 }
 
@@ -63,6 +69,10 @@ async function clearClipboard(): Promise<void> {
 ext.runtime.onInstalled.addListener(() => void ensureTick());
 ext.runtime.onStartup.addListener(() => void ensureTick());
 void ensureTick();
+void syncInline().catch(() => undefined);
+ext.permissions.onRemoved.addListener(() => void syncInline().catch(() => undefined));
+ext.permissions.onAdded.addListener(() => void syncInline().catch(() => undefined));
+ext.tabs.onRemoved.addListener((tabId) => void capture.forget(tabId));
 
 ext.alarms.onAlarm.addListener((a) => {
   if (a.name === TICK) void tick();
@@ -73,8 +83,57 @@ ext.idle.onStateChanged.addListener((state) => {
   if (state === 'locked') void lock();
 });
 
-ext.runtime.onMessage.addListener((msg: Message, sender) => {
+const extBase = ext.runtime.getURL('');
+/** One of the extension's own pages (popup, options, menu, save bar). */
+const fromExtPage = (s: chrome.runtime.MessageSender) => typeof s.url === 'string' && s.url.startsWith(extBase);
+/** The menu or save bar, framed in a tab. */
+const fromFrame = (s: chrome.runtime.MessageSender, page: 'menu' | 'save') =>
+  typeof s.url === 'string' && s.url.startsWith(ext.runtime.getURL(`${page}.html`)) && typeof s.tab?.id === 'number';
+/** The in-page script, in the top frame of a web page. */
+const fromPage = (s: chrome.runtime.MessageSender) => typeof s.tab?.id === 'number' && s.frameId === 0 && /^https?:/.test(s.url ?? '') && !fromExtPage(s);
+
+async function onPage(msg: FromPage, s: chrome.runtime.MessageSender): Promise<unknown> {
+  const { saveLogins, server } = await loadSettings();
+  if (!saveLogins) return false;
+  // Never offer to save the passlatch account itself.
+  if (server && serverOrigin(s.url!) === server) return false;
+  if (msg.type === 'inline-typed') {
+    if (typeof msg.username !== 'string' || typeof msg.password !== 'string') return false;
+    await capture.record(s.tab!.id!, s.url!, msg.username, msg.password);
+    return true;
+  }
+  if (msg.type === 'inline-pending') return capture.shouldShow(s.tab!.id!);
+  return false;
+}
+
+async function onFrame(msg: FromFrame, s: chrome.runtime.MessageSender): Promise<unknown> {
+  const tabId = s.tab!.id!;
+  if (msg.type === 'inline-whoami') {
+    if (!fromFrame(s, 'menu') && !fromFrame(s, 'save')) return null;
+    return { tabId, url: s.tab!.url ?? '' } satisfies WhoAmI;
+  }
+  // Only the save bar gets the typed password.
+  if (!fromFrame(s, 'save')) return null;
+  if (msg.type === 'inline-capture') return (await capture.take(tabId)) ?? null;
+  if (msg.type === 'inline-capture-done') {
+    const c = await capture.pending(tabId);
+    if (c && msg.never === true) await capture.addNever(c.host);
+    await capture.forget(tabId);
+    return true;
+  }
+  return null;
+}
+
+ext.runtime.onMessage.addListener((msg: Message | FromPage | FromFrame, sender, reply) => {
   if (sender.id !== ext.runtime.id) return;
+  if (typeof msg?.type === 'string' && msg.type.startsWith('inline-')) {
+    const work = fromPage(sender) ? onPage(msg as FromPage, sender) : typeof sender.tab?.id === 'number' && fromExtPage(sender) ? onFrame(msg as FromFrame, sender) : Promise.resolve(null);
+    void work.then(reply, () => reply(null));
+    return true; // reply comes later
+  }
+  // The rest only from the extension's own pages, never from a web page's
+  // in-page script.
+  if (!fromExtPage(sender)) return;
   if (msg.type === 'clipboard-copied') {
     // Alarms fire no sooner than 30 s in Chrome; shorter waits are rounded up.
     void ext.alarms.create(CLIP, { when: Date.now() + Math.max(msg.seconds, 30) * 1000 });

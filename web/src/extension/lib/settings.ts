@@ -8,9 +8,13 @@ export interface Settings {
   autoLockMinutes: number;
   /** Clear a copied secret after this many seconds; 0 never. */
   clipboardSeconds: number;
+  /** A passlatch button in login fields, with a menu of this site's logins. */
+  inlineMenu: boolean;
+  /** Offer to save a login after you sign in on a site. */
+  saveLogins: boolean;
 }
 
-export const DEFAULTS: Settings = { server: '', autoLockMinutes: 15, clipboardSeconds: 30 };
+export const DEFAULTS: Settings = { server: '', autoLockMinutes: 15, clipboardSeconds: 30, inlineMenu: false, saveLogins: false };
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 60, 240];
 export const CLIPBOARD_CHOICES = [30, 60, 120, 0];
 

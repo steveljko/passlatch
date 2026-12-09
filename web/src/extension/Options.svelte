@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { ext } from './lib/browser';
   import PinUnlockSettings from './ui/PinUnlockSettings.svelte';
+  import { neverHosts, removeNever } from './lib/capture';
+  import { setInline, type InlinePatch } from './lib/inline';
   import { AUTO_LOCK_CHOICES, CLIPBOARD_CHOICES, loadSettings, originPattern, saveSettings, serverOrigin, type Settings } from './lib/settings';
 
   let s = $state<Settings | null>(null);
@@ -9,10 +11,28 @@
   let status = $state<{ ok: boolean; text: string } | null>(null);
   let busy = $state(false);
 
+  let inlineNote = $state<string | null>(null);
+  let never = $state<string[]>([]);
+
   onMount(async () => {
     s = await loadSettings();
     address = s.server;
+    never = await neverHosts();
   });
+
+  // Turning one on asks for the permission, so it runs straight from the click.
+  function toggleInline(patch: InlinePatch) {
+    inlineNote = null;
+    void setInline(patch).then(async (ok) => {
+      if (!ok) inlineNote = 'Without permission for all sites, passlatch cannot show its button in login fields or offer to save logins.';
+      s = await loadSettings();
+    });
+  }
+
+  async function unNever(host: string) {
+    await removeNever(host);
+    never = await neverHosts();
+  }
 
   // permissions.request needs the click itself, so it runs before any await.
   function connect(e: SubmitEvent) {
@@ -84,6 +104,31 @@
       <p class="muted">It also locks when your computer's screen locks. While unlocked, the vault keys are held in the browser's memory for this extension only, never written to disk.</p>
     </section>
     <PinUnlockSettings />
+    <section>
+      <h2>On web pages</h2>
+      <label class="check">
+        <input type="checkbox" id="inline-menu" checked={s.inlineMenu} onchange={(e) => toggleInline({ inlineMenu: e.currentTarget.checked })} />
+        <span>Show a passlatch button in login fields, with this site's logins</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="save-logins" checked={s.saveLogins} onchange={(e) => toggleInline({ saveLogins: e.currentTarget.checked })} />
+        <span>Offer to save a login after you sign in on a site</span>
+      </label>
+      {#if inlineNote}<p class="error-text" role="alert">{inlineNote}</p>{/if}
+      <p class="muted">
+        These need the browser's permission to run a small script on every site. The script sees login fields and what you type into them when you
+        submit, and nothing else; your vault stays in the extension, out of the page's reach. Logins are only offered on the site they are saved for. Turning
+        both off stops the script; to take back the permission too, remove it in the browser's extension settings.
+      </p>
+      {#if never.length}
+        <p class="label">Never offered for</p>
+        <ul class="never">
+          {#each never as h (h)}
+            <li><span>{h}</span><button class="link" onclick={() => unNever(h)} aria-label={`Offer again for ${h}`}>Offer again</button></li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
   {/if}
 </main>
 
@@ -130,5 +175,29 @@
   }
   .ok {
     color: var(--ok);
+  }
+  .check {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 14px;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+  .check input {
+    margin-top: 3px;
+    accent-color: var(--accent);
+  }
+  .never {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+  }
+  .never li {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    border-top: 1px solid var(--divider);
   }
 </style>

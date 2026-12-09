@@ -17,5 +17,5 @@
     "allowJs": false,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "e2e/**/*.ts", "e2e-extension/**/*.ts", "vite.config.ts", "vite.extension.config.ts", "playwright.config.ts", "playwright.extension.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "e2e/**/*.ts", "e2e-extension/**/*.ts", "vite.config.ts", "vite.extension.config.ts", "vite.content.config.ts", "playwright.config.ts", "playwright.extension.config.ts"]
 }
