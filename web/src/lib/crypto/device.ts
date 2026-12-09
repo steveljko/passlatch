@@ -89,6 +89,11 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
   return run<T | undefined>(await db(), META, 'readonly', (t) => t.objectStore(META).get(key));
 }
 
+/** Delete every meta entry whose key starts with prefix. */
+export async function deleteMetaPrefix(prefix: string): Promise<void> {
+  await run(await db(), META, 'readwrite', (t) => t.objectStore(META).delete(IDBKeyRange.bound(prefix, prefix + '￿')));
+}
+
 export async function setMeta(key: string, value: unknown): Promise<void> {
   await run<unknown>(await db(), META, 'readwrite', (t) => {
     if (value === undefined) t.objectStore(META).delete(key);

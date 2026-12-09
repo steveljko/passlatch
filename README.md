@@ -218,6 +218,8 @@ unlocks it, and the master password is needed again only after the browser
 closes, after 5 wrong PINs, or when the server ends the session: extension
 sessions last up to 30 days (`PASSLATCH_EXTENSION_SESSION_MAX_LIFETIME`),
 while web sessions keep their 12 hours. The PIN has at least 6 characters.
+The keys the PIN unlocks are kept in the browser's memory only, never on
+disk, so a copy of the browser profile cannot be used to guess the PIN.
 While a PIN is on, the extension keeps its server session alive while
 locked. Signing out turns it off.
 

@@ -1,20 +1,23 @@
 // Quick unlock for the extension: a PIN instead of the master password,
 // after the extension has been signed in once.
 //
-// The PIN wraps the vault key and the Secret Key on this browser: Argon2id
-// of the PIN seals the keys, and that is sealed again with a
-// non-extractable WebCrypto key kept next to it. Five wrong PINs erase it.
+// Argon2id of the PIN seals the vault key and the Secret Key. The sealed
+// keys live in storage.session only: in memory, readable by the
+// extension's own pages, and gone when the browser closes. They are never
+// written to disk, where a copy of the browser profile could be attacked
+// offline with nothing but PIN guesses between it and the vault. Five
+// wrong PINs erase them.
 //
 // It does not replace the server sign-in (OPAQUE needs the master password),
 // so it works only while the server session lasts: until the browser closes
-// (the session token is kept in memory) or the server ends the session.
+// (the session token is kept in memory too) or the server ends the session.
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { openPacked, sealPacked } from '../../lib/crypto/aead';
-import { concat, randomBytes, toBase64, utf8, wipe } from '../../lib/crypto/bytes';
-import { getMeta, setMeta } from '../../lib/crypto/device';
+import { concat, fromBase64, randomBytes, toBase64, utf8, wipe } from '../../lib/crypto/bytes';
 import { slow } from '../../lib/crypto/slow';
 import { ext } from './browser';
+import { QUICK_KEY } from './quick-store';
 
 export const MAX_PIN_TRIES = 5;
 export const MIN_PIN_LENGTH = 6;
@@ -23,18 +26,17 @@ const PIN_KDF = { memory: 65536, iterations: 3 } as const;
 const VAULT_KEY_BYTES = 32;
 const SECRET_KEY_BYTES = 16;
 
+/** Binary fields are base64: storage.session keeps JSON values only. */
 interface PinWrap {
-  salt: Uint8Array;
+  salt: string;
   memory: number;
   iterations: number;
-  device: CryptoKey; // non-extractable AES-GCM
-  iv: Uint8Array;
-  ct: Uint8Array;
+  sealed: string;
   tries: number;
 }
 
 export interface QuickRecord {
-  v: 1;
+  v: 2;
   email: string;
   userId: string;
   pin?: PinWrap;
@@ -62,30 +64,22 @@ export class PinErased extends Error {
 }
 export class QuickUnavailable extends Error {}
 
-const metaKey = (email: string) => 'quick:' + email;
-const ad = (r: Pick<QuickRecord, 'email' | 'userId'>, method: 'pin') => `passlatch/v1/ext-quick/${method}/${r.userId}/${r.email}`;
+const ad = (r: Pick<QuickRecord, 'email' | 'userId'>) => `passlatch/v2/ext-quick/pin/${r.userId}/${r.email}`;
 
-export const readRecord = (email: string) => getMeta<QuickRecord>(metaKey(email)).catch(() => undefined);
-
-async function writeRecord(r: QuickRecord): Promise<void> {
-  if (!r.pin) {
-    await setMeta(metaKey(r.email), undefined);
-  } else {
-    await setMeta(metaKey(r.email), r);
-  }
-  await syncFlag(r.email, !!r.pin);
+async function readAll(): Promise<Record<string, QuickRecord>> {
+  return ((await ext.storage.session.get(QUICK_KEY))[QUICK_KEY] ?? {}) as Record<string, QuickRecord>;
 }
 
-/**
- * A plain flag in storage.local, read by the background script: while one
- * is set it keeps the server session alive while locked, or quick unlock
- * would stop working once the session idles out.
- */
-async function syncFlag(email: string, on: boolean): Promise<void> {
-  const cur = ((await ext.storage.local.get('quickUnlock')).quickUnlock ?? {}) as Record<string, true>;
-  if (on) cur[email] = true;
-  else delete cur[email];
-  await ext.storage.local.set({ quickUnlock: cur });
+export async function readRecord(email: string): Promise<QuickRecord | undefined> {
+  const r = (await readAll().catch(() => ({}) as Record<string, QuickRecord>))[email];
+  return r?.v === 2 ? r : undefined;
+}
+
+async function writeRecord(r: QuickRecord): Promise<void> {
+  const all = await readAll();
+  if (r.pin) all[r.email] = r;
+  else delete all[r.email];
+  await ext.storage.session.set({ [QUICK_KEY]: all });
 }
 
 export function stateOf(r: QuickRecord | undefined): QuickState {
@@ -101,12 +95,10 @@ function unbundle(b: Uint8Array): Unwrapped {
 function base(email: string, userId: string, r: QuickRecord | undefined): QuickRecord {
   // A record for another account under the same email (deleted and made
   // again) is useless: start over.
-  return r && r.userId === userId ? { ...r } : { v: 1, email, userId };
+  return r && r.userId === userId ? { ...r } : { v: 2, email, userId };
 }
 
 // ---- PIN ---------------------------------------------------------------
-
-const pinAd = (r: QuickRecord) => utf8(ad(r, 'pin')) as BufferSource;
 
 async function pinKey(pin: string, salt: Uint8Array, p: { memory: number; iterations: number }): Promise<Uint8Array> {
   const raw = await slow({ op: 'argon2id', password: pin, kdf: { algorithm: 'argon2id', parallelism: 1, memory: p.memory, iterations: p.iterations, salt: toBase64(salt) } });
@@ -128,12 +120,9 @@ export async function setupPin(email: string, userId: string, pin: string, keys:
   const salt = randomBytes(16);
   const k = await pinKey(pin, salt, PIN_KDF);
   const b = bundle(keys);
-  const inner = sealPacked(k, b, ad(r, 'pin'));
+  const sealed = sealPacked(k, b, ad(r));
   wipe(k, b);
-  const device = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: pinAd(r) }, device, inner as BufferSource));
-  r.pin = { salt, ...PIN_KDF, device, iv, ct, tries: 0 };
+  r.pin = { salt: toBase64(salt), ...PIN_KDF, sealed: toBase64(sealed), tries: 0 };
   await writeRecord(r);
 }
 
@@ -145,12 +134,10 @@ export async function unlockWithPin(email: string, pin: string): Promise<Unwrapp
   // give unlimited tries.
   p.tries += 1;
   await writeRecord(r);
-  let inner: Uint8Array | null = null;
   let k: Uint8Array | null = null;
   try {
-    inner = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: p.iv as BufferSource, additionalData: pinAd(r) }, p.device, p.ct as BufferSource));
-    k = await pinKey(pin, p.salt, p);
-    const out = unbundle(openPacked(k, inner, ad(r, 'pin')));
+    k = await pinKey(pin, fromBase64(p.salt), p);
+    const out = unbundle(openPacked(k, fromBase64(p.sealed), ad(r)));
     p.tries = 0;
     await writeRecord(r);
     return out;
@@ -163,7 +150,7 @@ export async function unlockWithPin(email: string, pin: string): Promise<Unwrapp
     }
     throw new WrongPin(MAX_PIN_TRIES - p.tries);
   } finally {
-    wipe(inner, k);
+    wipe(k);
   }
 }
 
@@ -178,6 +165,6 @@ export async function removePin(email: string): Promise<void> {
 
 /** Sign-out: forget the PIN. */
 export async function forgetQuick(email: string): Promise<void> {
-  await setMeta(metaKey(email), undefined).catch(() => undefined);
-  await syncFlag(email, false).catch(() => undefined);
+  await writeRecord({ v: 2, email, userId: '' }).catch(() => undefined);
 }
+

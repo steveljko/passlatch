@@ -9,6 +9,7 @@ import { clearClipboardHere } from './lib/clear';
 import { syncInline } from './lib/inline';
 import type { FromFrame, FromPage, WhoAmI } from './lib/inline-messages';
 import type { Message, SessionState } from './lib/messages';
+import { forgetLegacyPins, QUICK_KEY } from './lib/quick-store';
 import { loadSettings, serverOrigin } from './lib/settings';
 
 const TICK = 'tick';
@@ -35,9 +36,9 @@ async function tick(): Promise<void> {
   // vault does with its sync; and while locked too when a PIN can unlock,
   // which needs the session. It still ends at the server's
   // maximum lifetime, and when the browser closes (the token is in memory).
-  const quick = ((await ext.storage.local.get('quickUnlock')).quickUnlock ?? {}) as Record<string, true>;
+  const quick = (await ext.storage.session.get(QUICK_KEY))[QUICK_KEY] as Record<string, { pin?: unknown }> | undefined;
   const unlocked = !!(await ext.storage.session.get('keys')).keys;
-  if (!unlocked && !quick[s.auth.email]) return;
+  if (!unlocked && !quick?.[s.auth.email]?.pin) return;
   if (server && now - (s.lastPing ?? 0) > PING_EVERY_MS) {
     await ext.storage.session.set({ lastPing: now });
     const r = await fetch(server + '/api/v1/session', {
@@ -69,6 +70,7 @@ async function clearClipboard(): Promise<void> {
 ext.runtime.onInstalled.addListener(() => void ensureTick());
 ext.runtime.onStartup.addListener(() => void ensureTick());
 void ensureTick();
+void forgetLegacyPins();
 void syncInline().catch(() => undefined);
 ext.permissions.onRemoved.addListener(() => void syncInline().catch(() => undefined));
 ext.permissions.onAdded.addListener(() => void syncInline().catch(() => undefined));

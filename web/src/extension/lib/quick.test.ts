@@ -1,32 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
 import { randomBytes } from '../../lib/crypto/bytes';
 
-// storage.local, as the background script reads it.
+// storage.session (in memory) and storage.local (on disk). JSON round
+// trips, as Chrome's storage does: Uint8Array or CryptoKey would not survive.
+const session: Record<string, unknown> = {};
 const local: Record<string, unknown> = {};
-vi.mock('./browser', () => ({
-  ext: {
-    storage: {
-      local: {
-        get: async (k: string) => (k in local ? { [k]: structuredClone(local[k]) } : {}),
-        set: async (o: Record<string, unknown>) => void Object.assign(local, structuredClone(o)),
-      },
-    },
-  },
-}));
+const area = (m: Record<string, unknown>) => ({
+  get: async (k: string) => (k in m ? { [k]: JSON.parse(JSON.stringify(m[k])) } : {}),
+  set: async (o: Record<string, unknown>) => void Object.assign(m, JSON.parse(JSON.stringify(o))),
+});
+vi.mock('./browser', () => ({ ext: { storage: { session: area(session), local: area(local) } } }));
 
 const q = await import('./quick');
+const { QUICK_KEY } = await import('./quick-store');
+const flag = (e: string) => !!(session[QUICK_KEY] as Record<string, { pin?: unknown }> | undefined)?.[e]?.pin;
 
 let n = 0;
 const email = () => `user${++n}@example.test`;
 const keysOf = () => ({ vaultKey: randomBytes(32), secretKey: randomBytes(16) });
 
 describe('PIN unlock', () => {
-  it('gives back the same keys and sets the flag for the background', async () => {
+  it('gives back the same keys, keeping them in memory only', async () => {
     const e = email();
     const k = keysOf();
     await q.setupPin(e, 'u1', '482913', k);
     expect(q.stateOf(await q.readRecord(e))).toEqual({ pin: true });
-    expect((local.quickUnlock as Record<string, true>)[e]).toBe(true);
+    expect(flag(e)).toBe(true);
+    expect(local).toEqual({});
     const got = await q.unlockWithPin(e, '482913');
     expect(got.vaultKey).toEqual(k.vaultKey);
     expect(got.secretKey).toEqual(k.secretKey);
@@ -41,7 +41,7 @@ describe('PIN unlock', () => {
     for (const left of [4, 3, 2, 1]) await expect(q.unlockWithPin(e, '000001')).rejects.toMatchObject({ left });
     await expect(q.unlockWithPin(e, '000001')).rejects.toBeInstanceOf(q.PinErased);
     expect(await q.readRecord(e)).toBeUndefined();
-    expect((local.quickUnlock as Record<string, true>)[e]).toBeUndefined();
+    expect(flag(e)).toBe(false);
     await expect(q.unlockWithPin(e, 'tulip7')).rejects.toBeInstanceOf(q.QuickUnavailable);
   });
 
@@ -63,7 +63,7 @@ describe('turning the PIN off', () => {
     await q.setupPin(e, 'u1', '482913', keysOf());
     await q.forgetQuick(e);
     expect(await q.readRecord(e)).toBeUndefined();
-    expect((local.quickUnlock as Record<string, true>)[e]).toBeUndefined();
+    expect(flag(e)).toBe(false);
   });
 
   it('starts over when the email now belongs to another account', async () => {

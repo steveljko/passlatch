@@ -432,6 +432,9 @@ test('a PIN unlocks the locked extension; five wrong PINs turn it off', async ()
   await opts.locator('#qpin2').fill('482913');
   await opts.getByRole('button', { name: 'Save PIN' }).click();
   await expect(opts.getByRole('status')).toContainText('PIN unlock is on', { timeout: 60_000 });
+  // The PIN-sealed keys stay in memory (storage.session), never on disk.
+  expect(Object.keys(((await opts.evaluate(() => chrome.storage.session.get('quick'))).quick ?? {}) as object)).toEqual([OWNER.email]);
+  expect(await pinOnDisk(opts)).toBe(false);
   await opts.close();
 
   await popup.bringToFront();
@@ -486,8 +489,8 @@ test('with an authenticator app, sign-in asks for its code', async () => {
   await popup.getByRole('button', { name: 'Sign out' }).click();
   await expect(popup.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   expect(await popup.evaluate(() => chrome.storage.session.get(null))).toEqual({});
-  // Signing out also turns off PIN unlock.
-  expect((await popup.evaluate(() => chrome.storage.local.get('quickUnlock'))).quickUnlock).toEqual({});
+  // Signing out also turns off PIN unlock (it lived in storage.session).
+  expect(await pinOnDisk(popup)).toBe(false);
   await popup.locator('#pw').fill(OWNER.password);
   await expect(popup.locator('#sk')).toHaveCount(0); // kept on this browser now
   await popup.getByRole('button', { name: 'Sign in' }).click();
@@ -530,3 +533,23 @@ test('the background locks the vault after the auto-lock time', async () => {
 test('no script or CSP errors in the extension', () => {
   expect(errors).toEqual([]);
 });
+
+/** Whether anything of PIN unlock is in storage.local or IndexedDB. */
+async function pinOnDisk(p: Page): Promise<boolean> {
+  return p.evaluate(async () => {
+    if ('quickUnlock' in (await chrome.storage.local.get(null))) return true;
+    const db = await new Promise<IDBDatabase>((ok, ko) => {
+      const r = indexedDB.open('passlatch-device');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    if (!db.objectStoreNames.contains('meta')) return false;
+    const ks = await new Promise<IDBValidKey[]>((ok, ko) => {
+      const r = db.transaction('meta').objectStore('meta').getAllKeys();
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => ko(r.error);
+    });
+    db.close();
+    return ks.some((k) => String(k).startsWith('quick:'));
+  });
+}
