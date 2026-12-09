@@ -77,7 +77,7 @@
   <div class="brand display">passlatch</div>
 
   {#if view.settings}
-    <nav class="groups scroll" aria-label="Settings">
+    <nav class="groups scroll from-right" aria-label="Settings">
       <button class="nav-item back" onclick={() => (view.settings = null)}><Icon name="arrowleft" /> Back to vault</button>
       <div class="group-head"><span>Settings</span></div>
       <ul>
@@ -91,7 +91,7 @@
       </ul>
     </nav>
   {:else}
-    <nav class="groups scroll" aria-label="Vault">
+    <nav class="groups scroll from-left" aria-label="Vault">
       <section>
         <div class="group-head">
           <button class="gh" onclick={() => toggleGroup('filters')} aria-expanded={prefs.groups.filters ?? true}>
@@ -205,6 +205,23 @@
     gap: 14px;
     margin: 0 -6px;
     padding: 0 6px;
+    animation: slide 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .from-left {
+    --from: -14px;
+  }
+  .from-right {
+    --from: 14px;
+  }
+  @keyframes slide {
+    from {
+      opacity: 0;
+      transform: translateX(var(--from));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
   ul {
     list-style: none;

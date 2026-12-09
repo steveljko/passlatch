@@ -20,6 +20,8 @@
   const s = $derived(view.settings ?? 'account');
 </script>
 
+<!-- Keyed by section, so each one animates in. -->
+{#key s}
 <div class="col">
   <h2>{TITLES[s]}</h2>
   <div class="cards">
@@ -32,6 +34,7 @@
     {/if}
   </div>
 </div>
+{/key}
 
 <style>
   .col {
@@ -46,9 +49,38 @@
   h2 {
     margin-bottom: 20px;
   }
+  .col {
+    animation: rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
   .cards {
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+  /* The cards follow the heading one after another. */
+  .cards > :global(.s-card) {
+    animation: rise 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .cards > :global(.s-card:nth-child(1)) {
+    animation-delay: 60ms;
+  }
+  .cards > :global(.s-card:nth-child(2)) {
+    animation-delay: 110ms;
+  }
+  .cards > :global(.s-card:nth-child(3)) {
+    animation-delay: 160ms;
+  }
+  .cards > :global(.s-card:nth-child(n + 4)) {
+    animation-delay: 210ms;
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 </style>
