@@ -27,8 +27,13 @@ func (s *Server) mfaMethods(ctx context.Context, userID string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	if len(creds) > 0 {
-		out = append(out, "passkey")
+	// A passkey allowed to sign in on its own replaces the master password;
+	// it is not asked for after it. Only second-factor passkeys count.
+	for i := range creds {
+		if !canSignIn(&creds[i]) {
+			out = append(out, "passkey")
+			break
+		}
 	}
 	if s.totp != nil {
 		if _, err := s.store.GetTOTP(ctx, userID); err == nil {

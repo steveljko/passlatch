@@ -46,6 +46,11 @@ func TestPasskeySignIn(t *testing.T) {
 			t.Fatalf("credentialId %q", pk.CredentialID)
 		}
 
+		// As a second factor it is asked for after the master password.
+		if _, si := env.Client(admin.Email, admin.Password).Login(admin.Password); !si.MFARequired {
+			t.Fatal("a second-factor passkey must be asked for")
+		}
+
 		// A second-factor passkey cannot sign in on its own.
 		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 401 || !bytes.Contains(r.Body, []byte("passkey_not_for_sign_in")) {
 			t.Fatalf("second-factor passkey: %d %s", r.Status, r.Body)
@@ -58,6 +63,17 @@ func TestPasskeySignIn(t *testing.T) {
 		admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
 		if !list.Credentials[0].SignIn {
 			t.Fatalf("%+v", list.Credentials[0])
+		}
+		// Now it is an alternative to the master password, not a step after it.
+		if _, si := env.Client(admin.Email, admin.Password).Login(admin.Password); si.MFARequired || si.Keys == nil {
+			t.Fatalf("password sign-in still asks for the sign-in passkey: %+v", si)
+		}
+		var acct struct {
+			MFAMethods []string `json:"mfaMethods"`
+		}
+		admin.Must(200, "GET", "/api/v1/account", nil, &acct)
+		if len(acct.MFAMethods) != 0 {
+			t.Fatalf("mfaMethods %v", acct.MFAMethods)
 		}
 
 		// An authenticator app does not get in the way: the passkey is both factors.
@@ -100,6 +116,13 @@ func TestPasskeySignIn(t *testing.T) {
 		admin.Must(200, "GET", "/api/v1/webauthn/credentials", nil, &list)
 		if !list.Credentials[0].PRFUnlock || list.Credentials[0].SignIn {
 			t.Fatalf("%+v", list.Credentials[0])
+		}
+		var acct2 struct {
+			MFAMethods []string `json:"mfaMethods"`
+		}
+		admin.Must(200, "GET", "/api/v1/account", nil, &acct2)
+		if len(acct2.MFAMethods) != 2 { // a second factor again, next to the app
+			t.Fatalf("mfaMethods %v", acct2.MFAMethods)
 		}
 		if r, _ := device(env, admin).PasskeySignIn(); r.Status != 401 {
 			t.Fatalf("after turning it off: %d", r.Status)
