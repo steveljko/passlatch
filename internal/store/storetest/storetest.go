@@ -285,6 +285,18 @@ func testWebAuthn(t *testing.T, s store.Store) {
 		t.Fatalf("%+v", list)
 	}
 	other := mkUser(t, s, store.RoleUser)
+	// Wrapped keys: set both, then clear one; never another user's.
+	must(t, s.SetWebAuthnPRF(ctx, u.ID, c.ID, []byte("vault"), []byte("secret")))
+	wantErr(t, s.SetWebAuthnPRF(ctx, other.ID, c.ID, nil, nil), store.ErrNotFound)
+	list, _ = s.ListWebAuthnCredentials(ctx, u.ID)
+	if string(list[0].PRFWrappedKey) != "vault" || string(list[0].PRFWrappedSecretKey) != "secret" {
+		t.Fatalf("%+v", list[0])
+	}
+	must(t, s.SetWebAuthnPRF(ctx, u.ID, c.ID, []byte("vault"), nil))
+	list, _ = s.ListWebAuthnCredentials(ctx, u.ID)
+	if string(list[0].PRFWrappedKey) != "vault" || list[0].PRFWrappedSecretKey != nil {
+		t.Fatalf("%+v", list[0])
+	}
 	wantErr(t, s.DeleteWebAuthnCredential(ctx, other.ID, c.ID), store.ErrNotFound)
 	must(t, s.DeleteWebAuthnCredential(ctx, u.ID, c.ID))
 }

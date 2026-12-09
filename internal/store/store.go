@@ -106,9 +106,12 @@ type WebAuthnCredential struct {
 	Transports    []string
 	Record        []byte // library credential record, JSON
 	PRFWrappedKey []byte // optional, vault key wrapped by the client with a PRF output
-	Name          string
-	CreatedAt     time.Time
-	LastUsedAt    *time.Time
+	// PRFWrappedSecretKey is set when the passkey may sign in on its own:
+	// the Secret Key, wrapped by the client with a PRF output.
+	PRFWrappedSecretKey []byte
+	Name                string
+	CreatedAt           time.Time
+	LastUsedAt          *time.Time
 }
 
 // TOTP is a user's authenticator app. Secret is encrypted by the API layer.
@@ -227,6 +230,8 @@ type Store interface {
 	AddWebAuthnCredential(ctx context.Context, c *WebAuthnCredential) error
 	ListWebAuthnCredentials(ctx context.Context, userID string) ([]WebAuthnCredential, error)
 	UpdateWebAuthnCredentialUse(ctx context.Context, userID, id string, signCount uint32, record []byte, at time.Time) error
+	// SetWebAuthnPRF replaces a credential's wrapped keys; nil clears one.
+	SetWebAuthnPRF(ctx context.Context, userID, id string, prfWrappedKey, prfWrappedSecretKey []byte) error
 	DeleteWebAuthnCredential(ctx context.Context, userID, id string) error
 	DeleteAllWebAuthnCredentials(ctx context.Context, userID string) error
 

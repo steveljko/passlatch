@@ -186,7 +186,7 @@ func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time, idle t
 }
 
 const credCols = `id, user_id, credential_id, public_key, sign_count, transports, record,
-	prf_wrapped_key, name, created_at, last_used_at` // #nosec G101 -- column names, not credentials
+	prf_wrapped_key, prf_wrapped_secret_key, name, created_at, last_used_at` // #nosec G101 -- column names, not credentials
 
 func (s *Store) AddWebAuthnCredential(ctx context.Context, c *store.WebAuthnCredential) error {
 	if c.ID == "" {
@@ -198,9 +198,9 @@ func (s *Store) AddWebAuthnCredential(ctx context.Context, c *store.WebAuthnCred
 		return err
 	}
 	q := s.conn(ctx)
-	_, err = q.exec(`INSERT INTO webauthn_creds (`+credCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = q.exec(`INSERT INTO webauthn_creds (`+credCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c.ID, c.UserID, c.CredentialID, c.PublicKey, int64(c.SignCount), string(tr), c.Record,
-		c.PRFWrappedKey, c.Name, q.t(c.CreatedAt), q.nt(c.LastUsedAt))
+		c.PRFWrappedKey, c.PRFWrappedSecretKey, c.Name, q.t(c.CreatedAt), q.nt(c.LastUsedAt))
 	if s.d.IsUniqueViolation(err) {
 		return store.ErrExists
 	}
@@ -220,7 +220,7 @@ func (s *Store) ListWebAuthnCredentials(ctx context.Context, userID string) ([]s
 		var signCount int64
 		var tr string
 		if err := rows.Scan(&c.ID, &c.UserID, &c.CredentialID, &c.PublicKey, &signCount, &tr, &c.Record,
-			&c.PRFWrappedKey, &c.Name, scanTime{&c.CreatedAt}, scanNullTime{&c.LastUsedAt}); err != nil {
+			&c.PRFWrappedKey, &c.PRFWrappedSecretKey, &c.Name, scanTime{&c.CreatedAt}, scanNullTime{&c.LastUsedAt}); err != nil {
 			return nil, err
 		}
 		c.SignCount = uint32(signCount) // #nosec G115 -- stored from a uint32
@@ -236,6 +236,21 @@ func (s *Store) UpdateWebAuthnCredentialUse(ctx context.Context, userID, id stri
 	q := s.conn(ctx)
 	n, err := q.execN(`UPDATE webauthn_creds SET sign_count = ?, record = ?, last_used_at = ?
 		WHERE id = ? AND user_id = ?`, int64(signCount), record, q.t(at), id, userID)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) SetWebAuthnPRF(ctx context.Context, userID, id string, prfWrappedKey, prfWrappedSecretKey []byte) error {
+	if !ValidID(id) {
+		return store.ErrNotFound
+	}
+	n, err := s.conn(ctx).execN(`UPDATE webauthn_creds SET prf_wrapped_key = ?, prf_wrapped_secret_key = ?
+		WHERE id = ? AND user_id = ?`, prfWrappedKey, prfWrappedSecretKey, id, userID)
 	if err != nil {
 		return err
 	}
