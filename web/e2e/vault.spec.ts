@@ -450,9 +450,22 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
 
-  // Locking: the master password still unlocks this browser.
+  // Locked, it offers the passkey or the master password.
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
+  const biometric = page.getByRole('button', { name: /^(Touch ID|Windows Hello|Passkey)$/ });
+  await expect(biometric).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Master password' })).toBeVisible();
+  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/unlock-choose.png` : undefined });
+  await axe(page, 'unlock with a passkey');
+  await biometric.click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.getByRole('menuitem', { name: /Lock/ }).click();
+  await page.getByRole('button', { name: 'Master password' }).click();
+  await expect(page.getByRole('button', { name: /instead$/ })).toBeVisible();
+  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/unlock-password.png` : undefined });
   await page.locator('input[type=password]').fill(OWNER.password);
   await page.locator('input[type=password]').press('Enter');
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
