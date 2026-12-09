@@ -63,7 +63,11 @@ type Config struct {
 
 	SessionIdleTimeout time.Duration
 	SessionMaxLifetime time.Duration
-	FreshAuthWindow    time.Duration
+	// ExtensionSessionMaxLifetime is the absolute lifetime of a browser
+	// extension's session. Its token lives only in the browser's memory,
+	// so closing the browser ends it sooner.
+	ExtensionSessionMaxLifetime time.Duration
+	FreshAuthWindow             time.Duration
 
 	MaxItemSize      int
 	MaxItemsPerUser  int
@@ -153,6 +157,7 @@ func LoadFrom(lookup Lookup) (*Config, error) {
 
 	c.SessionIdleTimeout = l.duration("SESSION_IDLE_TIMEOUT", 30*time.Minute)
 	c.SessionMaxLifetime = l.duration("SESSION_MAX_LIFETIME", 12*time.Hour)
+	c.ExtensionSessionMaxLifetime = l.duration("EXTENSION_SESSION_MAX_LIFETIME", 30*24*time.Hour)
 	c.FreshAuthWindow = l.duration("FRESH_AUTH_WINDOW", 5*time.Minute)
 	c.DeletedRetention = l.duration("DELETED_RETENTION", 30*24*time.Hour)
 	c.InviteTTL = l.duration("INVITE_TTL", 7*24*time.Hour)
@@ -204,6 +209,9 @@ func (c *Config) validate(l *loader) {
 	}
 	if c.SessionMaxLifetime < c.SessionIdleTimeout {
 		l.fail("SESSION_MAX_LIFETIME", "must be at least SESSION_IDLE_TIMEOUT")
+	}
+	if c.ExtensionSessionMaxLifetime < c.SessionIdleTimeout {
+		l.fail("EXTENSION_SESSION_MAX_LIFETIME", "must be at least SESSION_IDLE_TIMEOUT")
 	}
 	if c.FreshAuthWindow < 30*time.Second {
 		l.fail("FRESH_AUTH_WINDOW", "must be at least 30s")

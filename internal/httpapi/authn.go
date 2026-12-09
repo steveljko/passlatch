@@ -273,7 +273,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	x, token, err := s.sessions.Create(ctx, u.ID, dev.ID, len(methods) > 0, ip, r.UserAgent())
+	x, token, err := s.sessions.Create(ctx, u.ID, dev.ID, len(methods) > 0, extensionClient(r), ip, r.UserAgent())
 	if err != nil {
 		s.internalError(w, r, err)
 		return

@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/steveljko/passlatch/internal/testclient"
 )
@@ -88,4 +89,31 @@ func TestExtensionSecondFactor(t *testing.T) {
 	ext.Must(401, "GET", "/api/v1/items", nil, nil) // the pending token is gone
 	useToken(ext, done.Token)
 	ext.Must(200, "GET", "/api/v1/items", nil, nil)
+}
+
+func TestExtensionSessionLifetime(t *testing.T) {
+	env, admin := setupServer(t, "sqlite", "single", map[string]string{"PASSLATCH_EXTENSION_SESSION_MAX_LIFETIME": "72h"})
+	near := func(got time.Time, want time.Duration) bool {
+		d := time.Until(got) - want
+		return d > -time.Minute && d < time.Minute
+	}
+	ext := extension(env, admin.Email, admin.Password, "chrome-extension://abcdefghijklmnop")
+	if _, si := ext.Login(admin.Password); !near(si.ExpiresAt, 72*time.Hour) {
+		t.Fatalf("extension session expires at %v", si.ExpiresAt)
+	}
+	// The web keeps the normal lifetime.
+	web := env.Client(admin.Email, admin.Password)
+	if _, si := web.Login(admin.Password); !near(si.ExpiresAt, 12*time.Hour) {
+		t.Fatalf("web session expires at %v", si.ExpiresAt)
+	}
+	// And after a second factor too.
+	secret := enableTOTP(t, admin)
+	ext2 := extension(env, admin.Email, admin.Password, "chrome-extension://abcdefghijklmnop")
+	_, si := ext2.Login(admin.Password)
+	useToken(ext2, si.Token)
+	var done testclient.SessionInfo
+	ext2.Must(200, "POST", "/api/v1/auth/totp", map[string]any{"code": nowCode(t, secret, 1)}, &done)
+	if !near(done.ExpiresAt, 72*time.Hour) {
+		t.Fatalf("promoted extension session expires at %v", done.ExpiresAt)
+	}
 }

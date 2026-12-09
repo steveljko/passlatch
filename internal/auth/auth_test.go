@@ -169,7 +169,7 @@ func TestSessions(t *testing.T) {
 	now := time.Now().UTC()
 	s.now = func() time.Time { return now }
 
-	x, tok, err := s.Create(ctx, u.ID, d.ID, true, "1.2.3.4", "ua")
+	x, tok, err := s.Create(ctx, u.ID, d.ID, true, false, "1.2.3.4", "ua")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestSessions(t *testing.T) {
 	if err != nil || got.ID != x.ID || !got.MFAPending {
 		t.Fatal("lookup", err)
 	}
-	newTok, err := s.Promote(ctx, got)
+	newTok, err := s.Promote(ctx, got, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestSessions(t *testing.T) {
 
 	// Absolute lifetime, even when active.
 	now = time.Now().UTC()
-	_, tok3, _ := s.Create(ctx, u.ID, d.ID, false, "", "")
+	_, tok3, _ := s.Create(ctx, u.ID, d.ID, false, false, "", "")
 	for range 30 {
 		now = now.Add(29 * time.Minute)
 		if _, err := s.Lookup(ctx, tok3); err != nil {
@@ -213,6 +213,29 @@ func TestSessions(t *testing.T) {
 	}
 	if _, err := s.Lookup(ctx, tok3); !errors.Is(err, ErrNoSession) {
 		t.Fatal("session outlived max lifetime")
+	}
+
+	// The browser extension's sessions get their own, longer lifetime, also
+	// after the second factor.
+	s.ExtMaxLifetime = 7 * 24 * time.Hour
+	now = time.Now().UTC()
+	x4, tok4, _ := s.Create(ctx, u.ID, d.ID, true, true, "", "")
+	if x4.ExpiresAt.Sub(now) != s.MFATimeout {
+		t.Fatalf("pending extension session expires in %v", x4.ExpiresAt.Sub(now))
+	}
+	got4, _ := s.Lookup(ctx, tok4)
+	tok4, err = s.Promote(ctx, got4, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got4.ExpiresAt.Sub(got4.CreatedAt) != 7*24*time.Hour {
+		t.Fatalf("extension session lifetime %v", got4.ExpiresAt.Sub(got4.CreatedAt))
+	}
+	for range 30 { // 14.5 hours of use: past the 12-hour limit for others
+		now = now.Add(29 * time.Minute)
+		if _, err := s.Lookup(ctx, tok4); err != nil {
+			t.Fatal("extension session ended early:", err)
+		}
 	}
 }
 

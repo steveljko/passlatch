@@ -266,7 +266,7 @@ func (s *Server) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reques
 	s.limiter.Succeed(failKey)
 	x := p.Session
 	if x.MFAPending {
-		token, err := s.sessions.Promote(ctx, x)
+		token, err := s.sessions.Promote(ctx, x, extensionClient(r))
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				errUnauthorized(w)

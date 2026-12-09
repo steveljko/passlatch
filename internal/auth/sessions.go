@@ -29,8 +29,10 @@ type Sessions struct {
 	csrfKey     []byte
 	Idle        time.Duration
 	MaxLifetime time.Duration
-	MFATimeout  time.Duration
-	now         func() time.Time
+	// ExtMaxLifetime is the lifetime of browser extension sessions.
+	ExtMaxLifetime time.Duration
+	MFATimeout     time.Duration
+	now            func() time.Time
 }
 
 func NewSessions(s store.Store, keys *Keys, idle, maxLifetime time.Duration) *Sessions {
@@ -39,8 +41,10 @@ func NewSessions(s store.Store, keys *Keys, idle, maxLifetime time.Duration) *Se
 		csrfKey:     subkey(keys.CookieKey, "csrf"),
 		Idle:        idle,
 		MaxLifetime: maxLifetime,
-		MFATimeout:  5 * time.Minute,
-		now:         func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		// Until set otherwise, extension sessions last as long as others.
+		ExtMaxLifetime: maxLifetime,
+		MFATimeout:     5 * time.Minute,
+		now:            func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
 
@@ -75,11 +79,21 @@ func (s *Sessions) VerifyCSRF(sessionID, token string) bool {
 	return hmac.Equal([]byte(s.CSRFToken(sessionID)), []byte(token))
 }
 
-// Create stores a new session and returns its token.
-func (s *Sessions) Create(ctx context.Context, userID, deviceID string, mfaPending bool, ip, ua string) (*store.Session, string, error) {
+// lifetime is the absolute lifetime of a session for the browser extension
+// (ext) or anyone else.
+func (s *Sessions) lifetime(ext bool) time.Duration {
+	if ext {
+		return s.ExtMaxLifetime
+	}
+	return s.MaxLifetime
+}
+
+// Create stores a new session and returns its token. ext marks a session
+// for the browser extension, which gets ExtMaxLifetime.
+func (s *Sessions) Create(ctx context.Context, userID, deviceID string, mfaPending, ext bool, ip, ua string) (*store.Session, string, error) {
 	now := s.now()
 	token, hash := NewToken()
-	exp := now.Add(s.MaxLifetime)
+	exp := now.Add(s.lifetime(ext))
 	if mfaPending {
 		exp = now.Add(s.MFATimeout)
 	}
@@ -96,10 +110,10 @@ func (s *Sessions) Create(ctx context.Context, userID, deviceID string, mfaPendi
 
 // Promote completes MFA: the session gets a new token (so a token seen
 // before the second factor is useless) and its full lifetime.
-func (s *Sessions) Promote(ctx context.Context, x *store.Session) (string, error) {
+func (s *Sessions) Promote(ctx context.Context, x *store.Session, ext bool) (string, error) {
 	token, hash := NewToken()
 	now := s.now()
-	exp := x.CreatedAt.Add(s.MaxLifetime)
+	exp := x.CreatedAt.Add(s.lifetime(ext))
 	if err := s.store.PromoteSession(ctx, x.ID, hash, now, exp); err != nil {
 		return "", err
 	}

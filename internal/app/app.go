@@ -68,13 +68,15 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger, version st
 	if err != nil {
 		return fail(fmt.Errorf("front end: %w", err))
 	}
+	sessions := auth.NewSessions(st, keys, cfg.SessionIdleTimeout, cfg.SessionMaxLifetime)
+	sessions.ExtMaxLifetime = cfg.ExtensionSessionMaxLifetime
 	srv := httpapi.New(httpapi.Deps{
 		Config:   cfg,
 		Store:    st,
 		Log:      log,
 		Setup:    sm,
 		OPAQUE:   op,
-		Sessions: auth.NewSessions(st, keys, cfg.SessionIdleTimeout, cfg.SessionMaxLifetime),
+		Sessions: sessions,
 		Audit:    audit.New(st, log),
 		Web:      webHandler,
 		Version:  version,

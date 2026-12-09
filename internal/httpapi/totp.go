@@ -168,7 +168,7 @@ func (s *Server) handleTOTPLogin(w http.ResponseWriter, r *http.Request, p *prin
 	x := p.Session
 	resp := s.sessionResponse(p.User, x, true)
 	if x.MFAPending {
-		token, err := s.sessions.Promote(ctx, x)
+		token, err := s.sessions.Promote(ctx, x, extensionClient(r))
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				errUnauthorized(w)

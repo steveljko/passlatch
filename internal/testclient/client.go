@@ -23,6 +23,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/bytemare/opaque"
 	"github.com/descope/virtualwebauthn"
@@ -392,13 +393,14 @@ type SessionInfo struct {
 		Email string `json:"email"`
 		Role  string `json:"role"`
 	} `json:"user"`
-	SessionID   string   `json:"sessionId"`
-	DeviceID    string   `json:"deviceId"`
-	CSRFToken   string   `json:"csrfToken"`
-	MFARequired bool     `json:"mfaRequired"`
-	MFAMethods  []string `json:"mfaMethods"`
-	Token       string   `json:"token"`
-	Keys        *Keys    `json:"keys"`
+	SessionID   string    `json:"sessionId"`
+	DeviceID    string    `json:"deviceId"`
+	CSRFToken   string    `json:"csrfToken"`
+	MFARequired bool      `json:"mfaRequired"`
+	MFAMethods  []string  `json:"mfaMethods"`
+	Token       string    `json:"token"`
+	Keys        *Keys     `json:"keys"`
+	ExpiresAt   time.Time `json:"expiresAt"`
 }
 
 // Login runs OPAQUE login with password. It returns the response, and on
