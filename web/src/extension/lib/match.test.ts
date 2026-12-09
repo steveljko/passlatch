@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newItemData, type VaultItem } from '../../lib/vault/types';
 import { hostMatches, itemsForPage, pageHost, sameHost, search } from './match';
-import { originPattern, serverOrigin } from './settings';
+import { insecureOrigin, originPattern, serverOrigin } from './settings';
 
 const item = (name: string, url?: string, username?: string): VaultItem => ({
   id: name, ownerId: 'u', version: 1, permission: 'owner', createdAt: '', updatedAt: '',
@@ -54,12 +54,22 @@ describe('same host', () => {
 
 describe('server address', () => {
   it('keeps only scheme, host and port', () => {
-    expect(serverOrigin('192.168.1.20:8080')).toBe('http://192.168.1.20:8080');
+    expect(serverOrigin('192.168.1.20:8080')).toBe('https://192.168.1.20:8080');
+    expect(serverOrigin('vault.example.com')).toBe('https://vault.example.com');
+    expect(serverOrigin('http://192.168.1.20:8080')).toBe('http://192.168.1.20:8080');
     expect(serverOrigin(' https://vault.home.arpa/some/path ')).toBe('https://vault.home.arpa');
     expect(serverOrigin('ftp://x')).toBeNull();
     expect(serverOrigin('javascript:alert(1)')).toBeNull();
     expect(serverOrigin('http://user:pw@host')).toBeNull();
     expect(serverOrigin('')).toBeNull();
+  });
+  it('calls http unsafe except to this computer', () => {
+    expect(insecureOrigin('http://192.168.1.20:8080')).toBe(true);
+    expect(insecureOrigin('http://vault.example.com')).toBe(true);
+    expect(insecureOrigin('https://vault.example.com')).toBe(false);
+    expect(insecureOrigin('http://localhost:8080')).toBe(false);
+    expect(insecureOrigin('http://127.0.0.1:8080')).toBe(false);
+    expect(insecureOrigin('http://[::1]:8080')).toBe(false);
   });
   it('asks for the host on any port', () => {
     expect(originPattern('http://192.168.1.20:8080')).toBe('http://192.168.1.20/*');

@@ -155,7 +155,7 @@ test('connect the extension to the server', async () => {
   popup = await extPage('popup.html');
   await expect(popup.getByRole('heading', { name: 'Connect your server' })).toBeVisible();
   const options = await extPage('options.html');
-  await options.locator('#server').fill('127.0.0.1:12345');
+  await options.locator('#server').fill('http://127.0.0.1:12345');
   await options.getByRole('button', { name: 'Connect' }).click();
   await expect(options.getByRole('status')).toContainText('No passlatch server answered');
   await options.locator('#server').fill(`${SERVER}/some/path`);

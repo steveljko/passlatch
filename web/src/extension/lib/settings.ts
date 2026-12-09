@@ -2,7 +2,7 @@
 import { ext } from './browser';
 
 export interface Settings {
-  /** The passlatch server, e.g. http://192.168.1.20:8080. Empty until set. */
+  /** The passlatch server, e.g. https://vault.example.com. Empty until set. */
   server: string;
   /** Lock after this many minutes without using the extension. */
   autoLockMinutes: number;
@@ -31,20 +31,31 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 
 /**
  * Normalise what the user typed into a server origin: scheme, host and
- * port, nothing else. Returns null for anything that is not http(s).
+ * port, nothing else. Without a scheme it is https: plain http would send
+ * the session token readable to anyone on the network. Returns null for
+ * anything that is not http(s).
  */
 export function serverOrigin(input: string): string | null {
   const s = input.trim();
   if (!s) return null;
   let u: URL;
   try {
-    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `http://${s}`);
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
   } catch {
     return null;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
   if (u.username || u.password) return null;
   return u.origin;
+}
+
+/** Whether talking to origin is unencrypted on a network: http to
+ *  anything but this computer itself. */
+export function insecureOrigin(origin: string): boolean {
+  const u = new URL(origin);
+  if (u.protocol !== 'http:') return false;
+  const h = u.hostname.replace(/^\[|\]$/g, '');
+  return !(h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1');
 }
 
 /** The match pattern for the host permission on a server origin. */

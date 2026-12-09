@@ -208,7 +208,10 @@ plus a zip of each.
   the signed `.xpi`.
 
 Then open the extension, choose *Set up*, enter your server's address (for
-example `http://192.168.1.20:8080`) and allow the extension to talk to it.
+example `https://vault.example.com`; without a scheme it assumes
+`https://`) and allow the extension to talk to it. Over plain `http://` to
+another computer anyone on the network could read the extension's session
+token, so the extension warns about such an address.
 Sign in with your email and master password; a browser used for the first
 time also needs the Secret Key, which it then keeps encrypted. If you use
 an authenticator app, it asks for a code. Passkeys cannot be used in the

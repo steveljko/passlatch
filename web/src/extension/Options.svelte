@@ -4,11 +4,12 @@
   import PinUnlockSettings from './ui/PinUnlockSettings.svelte';
   import { neverHosts, removeNever } from './lib/capture';
   import { setInline, type InlinePatch } from './lib/inline';
-  import { AUTO_LOCK_CHOICES, CLIPBOARD_CHOICES, loadSettings, originPattern, saveSettings, serverOrigin, type Settings } from './lib/settings';
+  import { AUTO_LOCK_CHOICES, CLIPBOARD_CHOICES, insecureOrigin, loadSettings, originPattern, saveSettings, serverOrigin, type Settings } from './lib/settings';
 
   let s = $state<Settings | null>(null);
   let address = $state('');
   let status = $state<{ ok: boolean; text: string } | null>(null);
+  let insecure = $state(false);
   let busy = $state(false);
 
   let inlineNote = $state<string | null>(null);
@@ -40,7 +41,7 @@
     status = null;
     const origin = serverOrigin(address);
     if (!origin) {
-      status = { ok: false, text: 'Enter an http:// or https:// address, for example http://192.168.1.20:8080.' };
+      status = { ok: false, text: 'Enter an https:// address, for example https://vault.example.com.' };
       return;
     }
     busy = true;
@@ -63,6 +64,7 @@
       address = origin;
       if (changed) await ext.storage.session.clear(); // signed in elsewhere: start over
       status = { ok: true, text: `Connected to passlatch ${info.version ?? ''} (${info.mode === 'multi' ? 'multi-user' : 'single-user'}). Open the extension from the toolbar to sign in.` };
+      insecure = insecureOrigin(origin);
     } catch {
       status = { ok: false, text: 'No passlatch server answered at that address. Check that it is running and that this computer can reach it.' };
     }
@@ -84,11 +86,16 @@
       <form onsubmit={connect}>
         <label class="label" for="server">Address of your passlatch server</label>
         <div class="row">
-          <input id="server" class="input" placeholder="http://192.168.1.20:8080" bind:value={address} autocomplete="off" spellcheck="false" />
+          <input id="server" class="input" placeholder="https://vault.example.com" bind:value={address} autocomplete="off" spellcheck="false" />
           <button class="btn btn-primary" disabled={busy || !address}>{busy ? 'Connecting…' : 'Connect'}</button>
         </div>
       </form>
       {#if status}<p class={status.ok ? 'ok' : 'error-text'} role="status">{status.text}</p>{/if}
+      {#if insecure && status?.ok}
+        <p class="error-text" role="alert">
+          This address is not encrypted (http://), so anyone on the network can read the extension's session with the server and act as you until it ends. Put HTTPS in front of the server (see “HTTPS with a reverse proxy” in the README) and connect to its https:// address.
+        </p>
+      {/if}
     </section>
     <section>
       <h2>Security</h2>
