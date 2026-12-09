@@ -197,6 +197,26 @@ default) still takes the master password, and it is asked every 14 days.
 While a PIN is on, the extension keeps its server session alive while
 locked. Signing out turns it off.
 
+**In login fields.** Under *Settings → On web pages* you can turn on two
+things, each off by default:
+
+- *A passlatch button in login fields.* Click a username or password field
+  and a small padlock appears at its right edge; it opens a menu of the
+  logins saved for this site (`↓` moves into the menu, `Esc` closes it).
+  Picking one fills the form, with the same rules as Fill. When the vault
+  is locked, the menu unlocks in place with your PIN or master password.
+- *Offer to save logins.* After you sign in or sign up on a site, a bar at
+  the top right offers to save the login, or to update the password of the
+  one you have for that username. It says nothing when the vault already
+  has that exact login. *Never for this site* stops it for that site (undo
+  it in the same settings section).
+
+Both need the browser's permission to run a script on every site, which
+it asks for when you turn one on. Turning both off stops the script; the
+permission itself stays until you remove it in the browser's extension
+settings, because taking back "all sites" would also take the permission
+for your server.
+
 ## Configuration
 
 Environment variables, optionally also an `config.yaml` in the data

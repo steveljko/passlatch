@@ -63,6 +63,27 @@ or its backups does not reveal vault contents.**
   item into an http page. It talks only to the server address it is given
   permission for. Its code ships inside the extension,
   so a compromised server cannot change it, unlike the web app's.
+- *In-page autofill in the extension* (off by default). Turning on the
+  button in login fields or the save offer registers a script on every
+  site, with the optional all-sites permission. That script never holds
+  vault data: the menu and the save bar are extension pages in a frame,
+  which the page cannot read, and they fill and save themselves through
+  the browser. What the script does see is what you type into a login form,
+  which on submit it hands to the background script; it is kept in the
+  extension's in-memory session storage (not readable by in-page scripts),
+  given only to that tab's save bar, and forgotten when answered, after 3
+  minutes, when the tab closes and when the vault locks. The background
+  checks who sent each message (in-page script, menu or save bar) and acts
+  only on what that sender may ask for. Against clickjacking, the frames
+  sit in the browser's top layer in a closed shadow root styled with
+  `all: initial !important`; the page changing them closes them; a click
+  acts only after the in-page script confirms the frame is opaque,
+  unfiltered, untransformed, where it was put and has not moved for half a
+  second, and in Chrome only when the frame itself reports that it is
+  really visible (IntersectionObserver v2). A page can still tell that the
+  extension is installed by loading its menu page, and can draw its own
+  fake passlatch menu, as with any extension; the real one only fills the
+  site an item is saved for.
 - *PIN unlock in the extension.* A PIN wraps the vault key and the Secret
   Key on that browser only, in the extension's IndexedDB: Argon2id (64 MiB,
   3 passes) of the PIN, then again a non-extractable WebCrypto key. Each try
