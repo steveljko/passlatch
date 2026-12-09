@@ -431,6 +431,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Options for signing in with a passkey alone
+         * @description A discoverable assertion with user verification required: the
+         *     authenticator picks the account, so no email is sent and nothing
+         *     about which accounts have passkeys is revealed. Ask for the PRF
+         *     extension: its output unwraps the keys the finish call returns.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                200: components["responses"]["Ceremony"];
+                429: components["responses"]["RateLimited"];
+                503: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a passkey alone
+         * @description Only a passkey allowed for sign-in (`signIn` in the passkey list)
+         *     works here, and only with user verification. The session is full:
+         *     no second factor, since the passkey with verification is both. The
+         *     response carries the vault key and the Secret Key, each wrapped by
+         *     the client with a key from the passkey's PRF output; the server
+         *     cannot open them. Sets the session cookie (the browser extension
+         *     gets `token` instead).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ceremonyId: string;
+                        /** @description The PublicKeyCredential from navigator.credentials.get(), JSON-encoded, without the PRF extension output. */
+                        credential: {
+                            [key: string]: unknown;
+                        };
+                        /** Format: uuid */
+                        deviceId?: string;
+                        deviceName?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Signed in */
+                200: {
+                    headers: {
+                        "Set-Cookie"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            session?: components["schemas"]["Session"];
+                            /** Format: uuid */
+                            credentialId?: string;
+                            prfWrappedKey?: components["schemas"]["Bytes"];
+                            prfWrappedSecretKey?: components["schemas"]["Bytes"];
+                        };
+                    };
+                };
+                400: components["responses"]["Error"];
+                /** @description `login_failed`, or `passkey_not_for_sign_in` for a passkey that is only a second factor */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                429: components["responses"]["RateLimited"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1191,6 +1307,80 @@ export interface paths {
             requestBody?: never;
             responses: {
                 /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webauthn/credentials/{id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Allow a passkey to sign in on its own
+         * @description Requires a fresh login. Send the vault key and the Secret Key, each
+         *     wrapped by the client with a key from this passkey's PRF output.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        prfWrappedKey: components["schemas"]["Bytes"];
+                        prfWrappedSecretKey: components["schemas"]["Bytes"];
+                    };
+                };
+            };
+            responses: {
+                /** @description Allowed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        /**
+         * Stop a passkey from signing in on its own
+         * @description It stays a second factor and keeps vault unlock.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["Id"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Turned off */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -2457,6 +2647,10 @@ export interface components {
             /** Format: date-time */
             lastUsedAt?: string;
             prfUnlock?: boolean;
+            /** @description Can sign in on its own */
+            signIn?: boolean;
+            /** @description The authenticator's credential id */
+            credentialId?: string;
         };
         NewItem: {
             /**

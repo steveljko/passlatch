@@ -26,7 +26,12 @@ const db = () =>
 /** Fixed PRF input: every passlatch passkey evaluates the PRF on this. */
 export const PRF_SALT = sha256(utf8('passlatch/v1/prf-salt'));
 
-export function prfDerive(prfOutput: Uint8Array, purpose: 'secret-key' | 'vault-key'): Uint8Array {
+/**
+ * Keys from a passkey's PRF output, one per purpose: 'secret-key' protects
+ * this device's copy of the Secret Key, 'vault-key' and 'server-secret-key'
+ * wrap the copies the server keeps for passkey unlock and sign-in.
+ */
+export function prfDerive(prfOutput: Uint8Array, purpose: 'secret-key' | 'vault-key' | 'server-secret-key'): Uint8Array {
   return hkdf(sha256, prfOutput, undefined, utf8('passlatch/v1/prf/' + purpose), 32);
 }
 

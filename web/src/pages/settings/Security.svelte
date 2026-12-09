@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError, call, type Schemas } from '../../lib/api/client';
   import { WrongCredentials } from '../../lib/app/account';
-  import { app } from '../../lib/app/app.svelte';
+  import { app, PasskeyCannotUnlock } from '../../lib/app/app.svelte';
   import { copyText } from '../../lib/app/clipboard';
   import { webauthnAvailable } from '../../lib/app/webauthn';
   import { emergencyKitPdf } from '../../lib/crypto/kit';
@@ -22,6 +22,7 @@
   let adding = $state(false);
   let name = $state('');
   let removing = $state<Schemas['Passkey'] | null>(null);
+  let allowing = $state<Schemas['Passkey'] | null>(null);
   let pw = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -146,6 +147,43 @@
     }
   }
 
+  async function allow(e: SubmitEvent) {
+    e.preventDefault();
+    if (!allowing) return;
+    busy = true;
+    error = null;
+    try {
+      await app.allowPasskeySignIn(allowing.id!, allowing.credentialId!, pw);
+      allowing = null;
+      pw = '';
+      toast.show('This passkey can now sign you in');
+      await load();
+    } catch (err) {
+      error =
+        err instanceof WrongCredentials
+          ? 'That master password is wrong.'
+          : err instanceof PasskeyCannotUnlock
+            ? 'This passkey can’t produce the key that unlocks the vault (it needs PRF support, as in iCloud Keychain, Google Password Manager or a recent security key).'
+            : err instanceof DOMException
+              ? 'The passkey prompt was closed. Try again, and use this passkey.'
+              : err instanceof Error
+                ? err.message
+                : 'Could not change it.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function stopSignIn(c: Schemas['Passkey']) {
+    try {
+      await app.stopPasskeySignIn(c.id!);
+      toast.show('Passkey sign-in turned off');
+      await load();
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : 'Could not change it.');
+    }
+  }
+
   function kit() {
     download('passlatch-emergency-kit.pdf', emergencyKitPdf({ email: app.user!.email!, serverUrl: app.info?.publicUrl || location.origin, secretKey: app.formattedSecretKey() }), 'application/pdf');
   }
@@ -153,7 +191,12 @@
 
 <Card title="Passkeys and security keys">
   {#each creds as c (c.id)}
-    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}${c.prfUnlock ? ' · can unlock the vault' : ''}`}>
+    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}${c.signIn ? ' · signs you in without the master password' : c.prfUnlock ? ' · can unlock the vault' : ''}`}>
+      {#if c.signIn}
+        <button class="btn btn-secondary" onclick={() => stopSignIn(c)}>Stop sign-in</button>
+      {:else}
+        <button class="btn btn-secondary" onclick={() => ((allowing = c), (pw = ''), (error = null))}>Use to sign in</button>
+      {/if}
       <button class="icon-btn" aria-label={`Remove ${c.name}`} onclick={() => ((removing = c), (pw = ''), (error = null))}><Icon name="trash" size={16} /></button>
     </Row>
   {:else}
@@ -255,6 +298,22 @@
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => (totpRemoving = false)}>Cancel</button>
     <button class="btn btn-danger" type="submit" form="rmtotp" disabled={busy || !pw}>Remove</button>
+  {/snippet}
+</Modal>
+
+<Modal open={!!allowing} title="Sign in with this passkey?" onclose={() => (allowing = null)}>
+  <form id="allowpk" class="f" onsubmit={allow}>
+    <p class="muted">
+      “{allowing?.name}” will sign you in and unlock the vault on its own, on any device, without your master password, Secret Key or a code. Touch ID or the device PIN is always required. Keep your master password and Emergency Kit for when you don’t have the passkey.
+    </p>
+    <p class="muted">Confirm with your master password, then use the passkey when asked.</p>
+    <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
+    <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" />
+    {#if error}<p class="error-text" role="alert">{error}</p>{/if}
+  </form>
+  {#snippet footer()}
+    <button class="btn btn-secondary" onclick={() => (allowing = null)}>Cancel</button>
+    <button class="btn btn-primary" type="submit" form="allowpk" disabled={busy || !pw}>{busy ? 'Waiting for passkey…' : 'Allow'}</button>
   {/snippet}
 </Modal>
 
