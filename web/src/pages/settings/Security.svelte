@@ -200,7 +200,7 @@
       <button class="icon-btn" aria-label={`Remove ${c.name}`} onclick={() => ((removing = c), (pw = ''), (error = null))}><Icon name="trash" size={16} /></button>
     </Row>
   {:else}
-    <Row title="No passkeys yet" description="A passkey or security key becomes a second step at sign-in. With PRF support it can also unlock the vault on this device." />
+    <Row title="No passkeys yet" description="A passkey or security key becomes a second step at sign-in. With PRF support it can also unlock the vault, or sign you in instead of the master password." />
   {/each}
   <Row title="Add a passkey" description={webauthnAvailable() ? 'Touch ID, Windows Hello, a phone or a security key.' : 'This browser does not support passkeys.'}>
     <button class="btn btn-secondary" disabled={!webauthnAvailable() || !app.info?.features?.webauthn} onclick={() => ((adding = true), (error = null))}><Icon name="fingerprint" size={15} /> Add</button>
@@ -290,7 +290,7 @@
 
 <Modal bind:open={totpRemoving} title="Remove the authenticator app?">
   <form id="rmtotp" class="f" onsubmit={totpRemove}>
-    <p class="muted">Sign-ins will no longer ask for a code{creds.length ? ', only your passkey' : ''}. Confirm with your master password.</p>
+    <p class="muted">Sign-ins will no longer ask for a code{creds.some((c) => !c.signIn) ? ', only your passkey' : ''}. Confirm with your master password.</p>
     <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
     <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
@@ -304,7 +304,7 @@
 <Modal open={!!allowing} title="Sign in with this passkey?" onclose={() => (allowing = null)}>
   <form id="allowpk" class="f" onsubmit={allow}>
     <p class="muted">
-      “{allowing?.name}” will sign you in and unlock the vault on its own, on any device, without your master password, Secret Key or a code. Touch ID or the device PIN is always required. Keep your master password and Emergency Kit for when you don’t have the passkey.
+      “{allowing?.name}” will sign you in and unlock the vault on its own, on any device, without your master password, Secret Key or a code. Touch ID or the device PIN is always required. Signing in with the master password will no longer ask for this passkey: either one is enough. Keep your master password and Emergency Kit for when you don’t have the passkey.
     </p>
     <p class="muted">Confirm with your master password, then use the passkey when asked.</p>
     <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
