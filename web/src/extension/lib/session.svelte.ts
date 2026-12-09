@@ -10,11 +10,13 @@ import { keys } from '../../lib/crypto/session';
 import { vault } from '../../lib/vault/store.svelte';
 import { deviceName, ext } from './browser';
 import type { Message, SessionState } from './messages';
-import { forgetQuick, QuickUnavailable, readRecord, stateOf, unlockWithPin, type QuickState, type Unwrapped } from './quick';
+import { forgetQuick, QuickUnavailable, readRecord, setupPin, stateOf, unlockWithPin, type QuickState, type Unwrapped } from './quick';
 import { loadSettings, originPattern } from './settings';
 import { setServer, setToken } from './transport';
 
-export type Status = 'loading' | 'setup' | 'permission' | 'signin' | 'mfa' | 'secret' | 'locked' | 'open';
+/** 'pin': signed in or unlocked with the master password, and no PIN yet:
+ *  the popup offers to set one. */
+export type Status = 'loading' | 'setup' | 'permission' | 'signin' | 'mfa' | 'secret' | 'locked' | 'pin' | 'open';
 
 /** Shown when a sign-in needs the Secret Key and this browser has none. */
 export class NeedSecretKey extends Error {}
@@ -44,14 +46,17 @@ class ExtSession {
 
   #pending: Pending | null = null;
   #touchOnOpen = true;
+  #offerPin = false;
   #auth: SessionState['auth'] | null = null;
 
   /**
    * Find out where things stand. `touch: false` for pages that open on
    * their own (the save bar), so they do not hold off auto-lock.
+   * `offerPin` (the popup) offers to set a PIN after the master password.
    */
-  async init(opts: { touch?: boolean } = {}): Promise<void> {
+  async init(opts: { touch?: boolean; offerPin?: boolean } = {}): Promise<void> {
     this.#touchOnOpen = opts.touch !== false;
+    this.#offerPin = opts.offerPin === true;
     const settings = await loadSettings();
     this.server = settings.server;
     if (!settings.server) {
@@ -101,7 +106,7 @@ class ExtSession {
     on('unauthorized', () => void this.#ended());
     ext.storage.onChanged.addListener((changes, area) => {
       // The background locks by removing the keys (auto-lock, screen lock).
-      if (area === 'session' && 'keys' in changes && !changes.keys!.newValue && this.status === 'open') this.#lockHere();
+      if (area === 'session' && 'keys' in changes && !changes.keys!.newValue && (this.status === 'open' || this.status === 'pin')) this.#lockHere();
     });
     const s = await state();
     this.email = s.auth?.email ?? (await getMeta<string>('email').catch(() => undefined)) ?? '';
@@ -196,8 +201,29 @@ class ExtSession {
     await store.set({ auth: this.#auth });
     await this.#saveKeys();
     this.notice = null;
-    this.status = 'open';
+    this.status = await this.#afterPassword(p.email);
     void vault.open(this.#auth.userId, p.email, { offlineCache: false });
+  }
+
+  /** Where to go after the master password: offer a PIN if there is none. */
+  async #afterPassword(email: string): Promise<Status> {
+    if (!this.#offerPin) return 'open';
+    const r = await readRecord(email).catch(() => undefined);
+    return r?.pin ? 'open' : 'pin';
+  }
+
+  /** Set a PIN with the keys of the vault just unlocked. */
+  async setPin(pin: string): Promise<void> {
+    const auth = this.#auth;
+    if (!auth) throw new Error('Sign in first.');
+    await setupPin(auth.email, auth.userId, pin, { vaultKey: keys.vaultKey(), secretKey: keys.secretKey() });
+    await this.refreshQuick();
+    this.status = 'open';
+  }
+
+  /** Not now: on to the vault. */
+  skipPin(): void {
+    if (this.status === 'pin') this.status = 'open';
   }
 
   /** Unlock with the master password. Signs in again if the server session ended. */
@@ -224,7 +250,7 @@ class ExtSession {
     }
     await this.#saveKeys();
     this.notice = null;
-    this.status = 'open';
+    this.status = await this.#afterPassword(auth.email);
     void vault.open(auth.userId, auth.email, { offlineCache: false });
   }
 
@@ -324,7 +350,7 @@ class ExtSession {
 
   /** The server says the session is over (expired, signed out elsewhere). */
   async #ended(): Promise<void> {
-    if (this.status !== 'open' && this.status !== 'locked') return;
+    if (this.status !== 'open' && this.status !== 'locked' && this.status !== 'pin') return;
     await store.remove(['auth', 'keys']);
     this.#auth = null;
     setToken(null);

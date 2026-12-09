@@ -4,11 +4,12 @@
   import Toast from '../lib/ui/Toast.svelte';
   import { ext } from './lib/browser';
   import { session } from './lib/session.svelte';
+  import SetPin from './ui/SetPin.svelte';
   import SignIn from './ui/SignIn.svelte';
   import Unlock from './ui/Unlock.svelte';
   import VaultView from './ui/VaultView.svelte';
 
-  onMount(() => void session.init());
+  onMount(() => void session.init({ offerPin: true }));
 
   const settings = () => void ext.runtime.openOptionsPage().then(() => window.close());
   let denied = $state(false);
@@ -49,6 +50,8 @@
       </div>
     {:else if session.status === 'locked'}
       <Unlock />
+    {:else if session.status === 'pin'}
+      <SetPin />
     {:else if session.status === 'open'}
       <VaultView />
     {:else}
