@@ -20,7 +20,8 @@ ciphertext it cannot read.
 | anything that would let it decrypt a vault | IP addresses and user agents of sessions, the audit log |
 
 Keys are stored only in wrapped (encrypted) form: the vault key wrapped by a
-key the client derives from the master password and Secret Key, item keys
+key the client derives from the master password and Secret Key (and, for
+passkey unlock and sign-in, by keys from the passkey's PRF output), item keys
 wrapped by the vault key or by a recipient's public key. There is no
 plaintext column for convenience: no title, no URL, no folder name.
 
@@ -119,6 +120,30 @@ podman exec passlatch /passlatch setup-token --rotate   # replace it
 ```
 
 Or pre-set a token with a secret: `PASSLATCH_SETUP_TOKEN_FILE=/run/secrets/setup_token`.
+
+## Signing in with a passkey
+
+A passkey can replace the master password. Add one under *Settings →
+Security*, then choose **Use to sign in** and confirm with your master
+password. From then on **Sign in with a passkey** on the sign-in page signs
+in and unlocks the vault with Touch ID (or the device PIN) alone, on any
+device that has that passkey: no master password, Secret Key or
+authenticator code.
+
+- The passkey must support the WebAuthn PRF extension (iCloud Keychain,
+  Google Password Manager, recent security keys; not Chrome's own local
+  profile store). Its PRF output, which never leaves the device, wraps the
+  vault key and the Secret Key that the server keeps for it, so a stolen
+  database or backup still reveals nothing.
+- User verification is required every time, so the passkey is already
+  two factors and no second step is asked for.
+- A synced passkey is as safe as the account it syncs with (Apple or
+  Google) plus your device passcode.
+- Keep the master password and Emergency Kit: they are how you get in
+  without the passkey. **Stop sign-in** turns it back into a second factor.
+- Passkeys belong to the server's address. Use a stable HTTPS name (for
+  example a Tailscale name), not an IP address; moving to a new address
+  means adding the passkey again. The browser extension cannot use them.
 
 ## Single and multi user
 
