@@ -3,7 +3,7 @@
 // The master password only ever reaches OPAQUE and the local KDF.
 import { api, call, type KeyMaterial, type Session } from '../api/client';
 import { fromBase64, toBase64, wipe } from '../crypto/bytes';
-import { newKdfParams, type KdfParams } from '../crypto/kdf';
+import { DEFAULT_KDF, newKdfParams, type KdfParams } from '../crypto/kdf';
 import { encodePublicBundle, generateAccountKeys, generateVaultKey, unwrapPrivateKeys, unwrapVaultKey, wrapPrivateKeys, wrapVaultKey } from '../crypto/keys';
 import { formatSecretKey, generateSecretKey } from '../crypto/secretkey';
 import { keys } from '../crypto/session';
@@ -128,7 +128,10 @@ export function openWithVaultKey(km: KeyMaterial, vaultKey: Uint8Array, secretKe
  */
 export async function changeMasterPassword(email: string, km: KeyMaterial, current: string, next: string): Promise<KeyMaterial> {
   await opaqueLogin(email, current);
-  const kdfParams = newKdfParams({ memory: (km.kdfParams as KdfParams).memory, iterations: (km.kdfParams as KdfParams).iterations });
+  // Keep stronger settings the account already has, but never go below
+  // this client's defaults: the server supplies km and could lower them.
+  const cur = km.kdfParams as KdfParams;
+  const kdfParams = newKdfParams({ memory: Math.max(cur.memory, DEFAULT_KDF.memory), iterations: Math.max(cur.iterations, DEFAULT_KDF.iterations) });
   const wrappingKey = await slow({ op: 'wrapping-key', password: next, secretKey: keys.secretKey(), kdf: kdfParams });
   const wrappedVaultKey = toBase64(wrapVaultKey(wrappingKey, keys.vaultKey()));
   wipe(wrappingKey);

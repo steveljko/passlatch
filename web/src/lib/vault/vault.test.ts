@@ -1,7 +1,8 @@
 // The vault store against the mock backend: real crypto, real request code.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, call, setCsrf } from '../api/client';
-import { opaqueLogin, unlockWithPassword, WrongCredentials, WrongSecretKey } from '../app/account';
+import { changeMasterPassword, opaqueLogin, unlockWithPassword, WrongCredentials, WrongSecretKey } from '../app/account';
+import { DEFAULT_KDF, type KdfParams } from '../crypto/kdf';
 import { fromBase64, toBase64 } from '../crypto/bytes';
 import { decodePublicBundle } from '../crypto/keys';
 import { keys } from '../crypto/session';
@@ -141,4 +142,17 @@ describe('vault store (mock backend)', () => {
     expect(vault.usable(got)).toBe(false);
     await expect(vault.accept(got)).rejects.toThrow(/cannot be accepted/);
   });
+
+  it('raises KDF settings below this client\'s defaults when the password changes', async () => {
+    const s = await signIn('pat@passlatch.dev', 'pat-password-long', friendSecretKey);
+    expect((s.keys!.kdfParams as KdfParams).memory).toBeLessThan(DEFAULT_KDF.memory);
+    const km = await changeMasterPassword('pat@passlatch.dev', s.keys!, 'pat-password-long', 'pat-new-password-long');
+    const p = km.kdfParams as KdfParams;
+    expect(p.memory).toBeGreaterThanOrEqual(DEFAULT_KDF.memory);
+    expect(p.iterations).toBeGreaterThanOrEqual(DEFAULT_KDF.iterations);
+    keys.lock();
+    vault.clear();
+    await signIn('pat@passlatch.dev', 'pat-new-password-long', friendSecretKey);
+    expect(keys.unlocked).toBe(true);
+  }, 60_000);
 });
