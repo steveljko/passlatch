@@ -86,9 +86,13 @@ test.beforeAll(async () => {
   const debugPort = String(Number(port) + 1000);
   launched = await chromium.launch({
     channel: 'chrome',
-    headless: false,
+    // Headless by default (Chrome's new headless runs extensions too);
+    // PW_HEADED=1 shows the window.
+    headless: !process.env.PW_HEADED,
     ignoreDefaultArgs: ['--disable-extensions'],
-    args: ['--enable-unsafe-extension-debugging', `--remote-debugging-port=${debugPort}`],
+    // Headless windows default to 800×600, which gives the web app its
+    // narrow layout; keep the desktop one.
+    args: ['--enable-unsafe-extension-debugging', `--remote-debugging-port=${debugPort}`, '--window-size=1280,900'],
   });
   const cdp = await launched.newBrowserCDPSession();
   ({ id: extId } = (await cdp.send('Extensions.loadUnpacked' as never, { path: join(out, 'chrome') } as never)) as { id: string });
