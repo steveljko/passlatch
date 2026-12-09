@@ -284,16 +284,22 @@ func (s *Server) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reques
 			s.internalError(w, r, err)
 			return
 		}
-		http.SetCookie(w, s.sessions.Cookie(token, x))
+		resp := s.sessionResponse(p.User, x, true)
+		s.handOver(w, r, token, x, &resp)
 		s.audit.Record(ctx, audit.Event{UserID: p.User.ID, Action: audit.MFASucceeded, IP: ip})
-	} else {
-		if err := s.store.MarkSessionAuthenticated(ctx, x.ID, now); err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		x.AuthenticatedAt = now
-		s.audit.Record(ctx, audit.Event{UserID: p.User.ID, Action: audit.PasskeyUnlock, IP: ip})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"session":       resp,
+			"credentialId":  used.ID,
+			"prfWrappedKey": used.PRFWrappedKey,
+		})
+		return
 	}
+	if err := s.store.MarkSessionAuthenticated(ctx, x.ID, now); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	x.AuthenticatedAt = now
+	s.audit.Record(ctx, audit.Event{UserID: p.User.ID, Action: audit.PasskeyUnlock, IP: ip})
 	resp := s.sessionResponse(p.User, x, true)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session":       resp,
