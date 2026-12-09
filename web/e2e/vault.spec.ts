@@ -213,7 +213,7 @@ test('locking wipes the keys; unlocking needs only the password', async () => {
   const page = owner.page;
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
-  await expect(page.getByText(/Locked/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Unlock' })).toBeVisible();
   await expect(page.getByText(MARKER_NAME)).toHaveCount(0);
   await axe(page, 'unlock');
   await page.locator('input[type=password]').fill('not the password');
@@ -453,9 +453,9 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   // Locked, it offers the passkey or the master password.
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
-  const biometric = page.getByRole('button', { name: /^(Touch ID|Windows Hello|Passkey)$/ });
+  const biometric = page.getByRole('button', { name: /^Unlock with (Touch ID|Windows Hello|Passkey)$/ });
   await expect(biometric).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Master password' })).toBeVisible();
+  await expect(page.getByLabel('Master password')).toBeVisible();
   await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/unlock-choose.png` : undefined });
   await axe(page, 'unlock with a passkey');
   await biometric.click();
@@ -463,8 +463,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
 
   await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
-  await page.getByRole('button', { name: 'Master password' }).click();
-  await expect(page.getByRole('button', { name: /instead$/ })).toBeVisible();
+  await expect(biometric).toBeVisible();
   await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/unlock-password.png` : undefined });
   await page.locator('input[type=password]').fill(OWNER.password);
   await page.locator('input[type=password]').press('Enter');
