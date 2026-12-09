@@ -184,6 +184,9 @@ test('sign in with the Secret Key and see the vault', async () => {
   await expect(popup.getByRole('alert')).toContainText('do not match', { timeout: 60_000 });
   await popup.locator('#pw').fill(OWNER.password);
   await popup.getByRole('button', { name: 'Sign in' }).click();
+  // It offers a PIN right away; not now.
+  await expect(popup.getByRole('heading', { name: 'Set a PIN' })).toBeVisible({ timeout: 60_000 });
+  await popup.getByRole('button', { name: 'Not now' }).click();
   await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 60_000 });
   await expect(popup.getByText(ITEM.user)).toBeVisible();
 });
@@ -385,6 +388,7 @@ test('lock wipes the keys; unlock needs only the password', async () => {
   await expect(popup.getByRole('alert')).toContainText('do not match', { timeout: 60_000 });
   await popup.locator('#pw').fill(OWNER.password);
   await popup.getByRole('button', { name: 'Unlock' }).click();
+  await popup.getByRole('button', { name: 'Not now' }).click(); // the PIN offer
   await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 60_000 });
 });
 
@@ -441,6 +445,9 @@ test('a PIN unlocks the locked extension; five wrong PINs turn it off', async ()
   await expect(popup.locator('#pin')).toHaveCount(0);
   await popup.locator('#pw').fill(OWNER.password);
   await popup.getByRole('button', { name: 'Unlock' }).click();
+  // With the PIN gone, it offers to set one again.
+  await expect(popup.getByRole('heading', { name: 'Set a PIN' })).toBeVisible({ timeout: 60_000 });
+  await popup.getByRole('button', { name: 'Not now' }).click();
   await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 60_000 });
 });
 
@@ -473,7 +480,25 @@ test('with an authenticator app, sign-in asks for its code', async () => {
   await expect(popup.getByRole('alert')).toContainText('not right');
   await popup.locator('#code').fill(totpCode(totpSecret, 1)); // the setup code is used up
   await popup.getByRole('button', { name: 'Continue' }).click();
+
+  // Straight after sign-in: set a PIN, then the PIN alone unlocks.
+  await expect(popup.getByRole('heading', { name: 'Set a PIN' })).toBeVisible({ timeout: 60_000 });
+  await popup.locator('#npin').fill('123456');
+  await popup.locator('#npin2').fill('123456');
+  await popup.getByRole('button', { name: 'Save PIN' }).click();
+  await expect(popup.getByRole('alert')).toContainText('too easy');
+  await popup.locator('#npin').fill('739204');
+  await popup.locator('#npin2').fill('739205');
+  await popup.getByRole('button', { name: 'Save PIN' }).click();
+  await expect(popup.getByRole('alert')).toContainText('do not match');
+  await popup.locator('#npin').fill('739204');
+  await popup.locator('#npin2').fill('739204');
+  await popup.getByRole('button', { name: 'Save PIN' }).click();
   await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 60_000 });
+  await popup.getByRole('button', { name: 'Lock' }).click();
+  await popup.locator('#pin').fill('739204');
+  await popup.getByRole('button', { name: 'Unlock with PIN' }).click();
+  await expect(popup.getByText(ITEM.name)).toBeVisible({ timeout: 30_000 });
 });
 
 test('the background locks the vault after the auto-lock time', async () => {
