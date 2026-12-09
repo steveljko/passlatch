@@ -20,14 +20,19 @@ export async function targetTab(): Promise<chrome.tabs.Tab | undefined> {
 
 export async function fill(item: VaultItem): Promise<FillResult> {
   const tab = await targetTab();
-  const page = pageHost(tab?.url);
+  return fillTab(tab?.id, tab?.url, item);
+}
+
+/** Fill tab, showing url, with item: only when the item is for that site. */
+export async function fillTab(tabId: number | undefined, url: string | undefined, item: VaultItem): Promise<FillResult> {
+  const page = pageHost(url);
   const host = itemHost(item.data.url);
-  if (!tab?.id || !page) return { ok: false, reason: 'There is no web page to fill in this tab.' };
+  if (!tabId || !page) return { ok: false, reason: 'There is no web page to fill in this tab.' };
   if (!host || !hostMatches(host, page)) return { ok: false, reason: `This item is for ${host || 'no website'}, not ${page}.` };
   const itemUrl = new URL(item.data.url!.includes('://') ? item.data.url! : `https://${item.data.url}`);
   const cfg = item.data.totp ? parseTotp(item.data.totp) : null;
   const [res] = await ext.scripting.executeScript({
-    target: { tabId: tab.id },
+    target: { tabId },
     func: fillPage,
     args: [item.data.username ?? '', item.data.password ?? '', cfg ? totp(cfg).code : '', host, itemUrl.protocol],
   });
