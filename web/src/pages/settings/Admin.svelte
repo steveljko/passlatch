@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, call, type Schemas } from '../../lib/api/client';
+  import { api, ApiError, call, type Schemas } from '../../lib/api/client';
   import { app } from '../../lib/app/app.svelte';
   import { copyText } from '../../lib/app/clipboard';
   import Card from '../../lib/ui/Card.svelte';
@@ -39,10 +39,59 @@
     events = a.events ?? [];
   }
 
+  // Changes to accounts and settings need a recent sign-in: when the
+  // server asks for one, confirm the master password and try again.
+  let reauthOpen = $state(false);
+  let reauthPw = $state('');
+  let reauthError = $state<string | null>(null);
+  let reauthBusy = $state(false);
+  let reauthDone: ((ok: boolean) => void) | null = null;
+
+  function askPassword(): Promise<boolean> {
+    reauthPw = '';
+    reauthError = null;
+    reauthOpen = true;
+    return new Promise((resolve) => (reauthDone = resolve));
+  }
+
+  async function confirmReauth(e: SubmitEvent) {
+    e.preventDefault();
+    reauthBusy = true;
+    reauthError = null;
+    try {
+      await app.reauth(reauthPw);
+      reauthOpen = false;
+      reauthDone?.(true);
+      reauthDone = null;
+    } catch (err) {
+      reauthError = err instanceof Error ? err.message : 'That did not work';
+    } finally {
+      reauthBusy = false;
+      reauthPw = '';
+    }
+  }
+
+  function cancelReauth() {
+    reauthOpen = false;
+    reauthDone?.(false);
+    reauthDone = null;
+  }
+
+  /** Run fn; if the server wants a fresh sign-in, ask for it and run fn again. */
+  async function fresh<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'reauth_required')) throw err;
+      if (!(await askPassword())) throw new Error('Cancelled', { cause: err });
+      return fn();
+    }
+  }
+
   async function act(fn: () => Promise<unknown>, done: string) {
     menuFor = null;
     try {
-      await fn();
+      await fresh(fn);
       toast.show(done);
     } catch (err) {
       toast.show(err instanceof Error ? err.message : 'That did not work');
@@ -58,7 +107,7 @@
   async function invite(e: SubmitEvent) {
     e.preventDefault();
     try {
-      const r = await call(api.POST('/admin/invites', { body: { email: inviteEmail.trim().toLowerCase() } }));
+      const r = await fresh(() => call(api.POST('/admin/invites', { body: { email: inviteEmail.trim().toLowerCase() } })));
       const q = new URLSearchParams({ invite: r.token!, email: r.invite!.email! });
       link = `${app.info?.publicUrl || location.origin}/?${q.toString()}`;
       await load();
@@ -140,6 +189,19 @@
       <button class="btn btn-secondary" onclick={() => (inviteOpen = false)}>Cancel</button>
       <button class="btn btn-primary" type="submit" form="invf" disabled={!inviteEmail}>Create invite</button>
     {/if}
+  {/snippet}
+</Modal>
+
+<Modal open={reauthOpen} title="Confirm it’s you" onclose={cancelReauth}>
+  <form id="reauthf" onsubmit={confirmReauth} class="f">
+    <p class="muted">Changing accounts and server settings needs your master password again.</p>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input class="input" type="password" bind:value={reauthPw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" autofocus required />
+    {#if reauthError}<p class="error-text" role="alert">{reauthError}</p>{/if}
+  </form>
+  {#snippet footer()}
+    <button class="btn btn-secondary" onclick={cancelReauth}>Cancel</button>
+    <button class="btn btn-primary" type="submit" form="reauthf" disabled={!reauthPw || reauthBusy}>{reauthBusy ? 'Checking…' : 'Continue'}</button>
   {/snippet}
 </Modal>
 

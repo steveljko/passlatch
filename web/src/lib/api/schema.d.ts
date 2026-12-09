@@ -1886,7 +1886,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an account and its items */
+        /**
+         * Delete an account and its items
+         * @description Requires a fresh login.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -1906,6 +1909,7 @@ export interface paths {
                     content?: never;
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
                 404: components["responses"]["Error"];
             };
         };
@@ -1913,7 +1917,7 @@ export interface paths {
         head?: never;
         /**
          * Disable, enable, promote or demote an account
-         * @description Disabling signs the user out. Admins cannot change their own account here.
+         * @description Disabling signs the user out. Admins cannot change their own account here. Requires a fresh login.
          */
         patch: {
             parameters: {
@@ -1945,6 +1949,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
                 404: components["responses"]["Error"];
             };
         };
@@ -1963,7 +1968,7 @@ export interface paths {
         put?: never;
         /**
          * Remove a user's passkeys and authenticator app (lost device)
-         * @description Signs the user out. Their master password is still required to sign in; this grants no vault access.
+         * @description Signs the user out. Their master password is still required to sign in; this grants no vault access. Requires a fresh login.
          */
         post: {
             parameters: {
@@ -1983,6 +1988,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                401: components["responses"]["Error"];
                 404: components["responses"]["Error"];
             };
         };
@@ -2025,7 +2031,7 @@ export interface paths {
         put?: never;
         /**
          * Create an invite
-         * @description The token is returned once and never stored; share it out of band.
+         * @description The token is returned once and never stored; share it out of band. Requires a fresh login.
          */
         post: {
             parameters: {
@@ -2057,6 +2063,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
                 429: components["responses"]["RateLimited"];
             };
         };
@@ -2076,7 +2083,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke an invite */
+        /**
+         * Revoke an invite
+         * @description Requires a fresh login.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -2095,6 +2105,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                401: components["responses"]["Error"];
                 404: components["responses"]["Error"];
             };
         };
@@ -2131,7 +2142,10 @@ export interface paths {
                 };
             };
         };
-        /** Change the sign-up policy */
+        /**
+         * Change the sign-up policy
+         * @description Requires a fresh login.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -2155,6 +2169,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
+                401: components["responses"]["Error"];
             };
         };
         post?: never;

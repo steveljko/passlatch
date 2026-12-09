@@ -332,6 +332,8 @@ async function handle(method: string, path: string, query: URLSearchParams, body
   if (path.startsWith('/items')) return itemRoutes(route, ids, body, me, query);
   if (path.startsWith('/admin')) {
     if (!admin()) return err(state.mode === 'multi' ? 403 : 404, 'forbidden', 'Admins only.');
+    // As on the server: changes need a recent sign-in.
+    if (!route.startsWith('GET ') && !fresh()) return err(401, 'reauth_required', 'Sign in again first.');
     return adminRoutes(route, ids, body, me);
   }
   if (route === 'POST /users/lookup') {

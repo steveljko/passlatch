@@ -292,15 +292,18 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "POST "+p+"items/{id}/rotate", s.authed(multi, s.handleRotateKey), itemBody+(1<<20))
 
 	admin := authOpts{multi: true, admin: true}
+	// Changes need a recent sign-in, so a stolen admin session alone
+	// cannot take over or delete accounts.
+	adminChange := authOpts{multi: true, admin: true, fresh: true}
 	s.route(mux, "GET "+p+"admin/users", s.authed(admin, s.handleAdminListUsers), small)
-	s.route(mux, "PATCH "+p+"admin/users/{id}", s.authed(admin, s.handleAdminUpdateUser), small)
-	s.route(mux, "DELETE "+p+"admin/users/{id}", s.authed(admin, s.handleAdminDeleteUser), small)
-	s.route(mux, "POST "+p+"admin/users/{id}/reset-mfa", s.authed(admin, s.handleAdminResetMFA), small)
+	s.route(mux, "PATCH "+p+"admin/users/{id}", s.authed(adminChange, s.handleAdminUpdateUser), small)
+	s.route(mux, "DELETE "+p+"admin/users/{id}", s.authed(adminChange, s.handleAdminDeleteUser), small)
+	s.route(mux, "POST "+p+"admin/users/{id}/reset-mfa", s.authed(adminChange, s.handleAdminResetMFA), small)
 	s.route(mux, "GET "+p+"admin/invites", s.authed(admin, s.handleAdminListInvites), small)
-	s.route(mux, "POST "+p+"admin/invites", s.authed(admin, s.handleAdminCreateInvite), small)
-	s.route(mux, "DELETE "+p+"admin/invites/{id}", s.authed(admin, s.handleAdminDeleteInvite), small)
+	s.route(mux, "POST "+p+"admin/invites", s.authed(adminChange, s.handleAdminCreateInvite), small)
+	s.route(mux, "DELETE "+p+"admin/invites/{id}", s.authed(adminChange, s.handleAdminDeleteInvite), small)
 	s.route(mux, "GET "+p+"admin/settings", s.authed(admin, s.handleAdminGetSettings), small)
-	s.route(mux, "PUT "+p+"admin/settings", s.authed(admin, s.handleAdminPutSettings), small)
+	s.route(mux, "PUT "+p+"admin/settings", s.authed(adminChange, s.handleAdminPutSettings), small)
 	s.route(mux, "GET "+p+"admin/audit", s.authed(admin, s.handleAdminAudit), small)
 
 	s.route(mux, "POST "+p+"auth/totp", s.authed(authOpts{allowPending: true}, s.handleTOTPLogin), small)

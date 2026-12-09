@@ -2,8 +2,10 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // Failed sign-ins lock out the account from that network only: someone
@@ -37,6 +39,32 @@ func TestLoginLockoutIsPerNetwork(t *testing.T) {
 	if r, _ := v6.Login("admin password"); r.Status != 429 {
 		t.Fatalf("another address in the same /56: %d", r.Status)
 	}
+}
+
+func TestAdminChangesNeedFreshLogin(t *testing.T) {
+	env, admin := setupServer(t, "sqlite", "multi", nil)
+	si := admin.MustLogin()
+	if err := env.App.Store.MarkSessionAuthenticated(context.Background(), si.SessionID, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	admin.Must(200, "GET", "/api/v1/admin/users", nil, nil) // reading is fine
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", "/api/v1/admin/settings", map[string]any{"signupPolicy": "open"}},
+		{"POST", "/api/v1/admin/invites", map[string]any{"email": "x@example.com"}},
+		{"PATCH", "/api/v1/admin/users/00000000-0000-7000-8000-000000000000", map[string]any{"status": "disabled"}},
+		{"DELETE", "/api/v1/admin/users/00000000-0000-7000-8000-000000000000", nil},
+		{"POST", "/api/v1/admin/users/00000000-0000-7000-8000-000000000000/reset-mfa", nil},
+		{"DELETE", "/api/v1/admin/invites/00000000-0000-7000-8000-000000000000", nil},
+	} {
+		if r := admin.Do(c.method, c.path, c.body); r.Status != 401 || r.ErrorCode() != "reauth_required" {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, r.Status, r.Body)
+		}
+	}
+	admin.MustLogin()
+	admin.Must(200, "PUT", "/api/v1/admin/settings", map[string]any{"signupPolicy": "open"}, nil)
 }
 
 func TestUntrustedProxyWarnsOnce(t *testing.T) {
