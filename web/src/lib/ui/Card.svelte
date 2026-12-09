@@ -24,7 +24,6 @@
   @media (max-width: 600px) {
     .s-card {
       padding: 16px 16px 8px;
-      border-radius: 20px;
     }
   }
 </style>

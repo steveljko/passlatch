@@ -338,8 +338,8 @@
     display: flex;
     flex-direction: column;
     margin: 8px 8px 8px 0;
-    border: 1px solid var(--hairline);
-    border-radius: 24px;
+    border: var(--edge-w) solid var(--edge);
+    border-radius: var(--radius-panel);
     background: var(--bg);
     overflow: hidden;
     position: relative;
@@ -429,14 +429,14 @@
     flex: 1;
     min-height: 0;
     display: flex;
-    gap: 16px;
-    padding: 16px;
+    gap: var(--gap-panel);
+    padding: var(--gap-panel);
     position: relative;
   }
   :global(.card) {
     background: var(--surface);
-    border: 1px solid var(--hairline);
-    border-radius: 24px;
+    border: var(--edge-w) solid var(--edge);
+    border-radius: var(--radius-card);
   }
   .details-card {
     flex: none;
@@ -446,8 +446,8 @@
   .settings {
     flex: 1;
     min-width: 0;
-    margin: -16px;
-    padding: 16px;
+    margin: calc(-1 * var(--gap-panel));
+    padding: var(--gap-panel);
   }
   .welcome {
     display: flex;
@@ -569,7 +569,6 @@
   @media (max-width: 600px) {
     .details-card {
       padding: 16px;
-      border-radius: 20px;
     }
   }
 </style>

@@ -116,7 +116,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    border-radius: 10px;
+    border-radius: var(--radius-row);
   }
   .row:hover {
     background: var(--hover);
@@ -131,7 +131,7 @@
     align-items: center;
     gap: 12px;
     padding: 8px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius-row);
     text-align: left;
   }
   .main:focus-visible {

@@ -30,6 +30,16 @@
   --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', var(--font-body);
   --font-mono: ui-monospace, Menlo, 'SF Mono', Consolas, monospace;
 
+  /* Nested corners are concentric, as in macOS: an inner radius is the
+     outer one minus the gap between them. */
+  --radius-panel: 20px;
+  --gap-panel: 8px;
+  --radius-card: calc(var(--radius-panel) - var(--gap-panel));
+  --radius-row: 6px;
+  /* Panel and card edges: a hairline, half a pixel on Retina screens. */
+  --edge: rgba(0, 0, 0, 0.1);
+  --edge-w: 1px;
+
   color-scheme: light;
 }
 
@@ -40,6 +50,7 @@
     --surface-2: #1f1f1f;
     --divider: #262626;
     --hairline: rgba(242, 239, 232, 0.07);
+    --edge: rgba(255, 255, 255, 0.09);
     --raised: #2e2e2e;
     --seg-on: #474747;
     --text: #f2efe8;
@@ -60,6 +71,7 @@
   --surface-2: #1f1f1f;
   --divider: #262626;
   --hairline: rgba(242, 239, 232, 0.07);
+  --edge: rgba(255, 255, 255, 0.09);
   --raised: #2e2e2e;
   --seg-on: #474747;
   --text: #f2efe8;
@@ -329,6 +341,12 @@ textarea.input {
 }
 .scroll::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --edge-w: 0.5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
