@@ -161,9 +161,9 @@
   {/if}
 
   <div class="account">
-    <button class="acct" onclick={() => (accountMenu = !accountMenu)} aria-haspopup="menu" aria-expanded={accountMenu}>
-      <span class="avatar">{initials}</span>
-      <span class="who"><span class="n">{name}</span><span class="e">{app.user?.email}</span></span>
+    <button class="acct" onclick={() => (accountMenu = !accountMenu)} aria-haspopup="menu" aria-expanded={accountMenu} aria-label={`Account: ${name}`}>
+      <span class="avatar" aria-hidden="true">{initials}</span>
+      <span class="who"><span class="n">{name}</span></span>
       <Icon name="chevron-up" size={14} />
     </button>
     <Menu bind:open={accountMenu} up label="Account">
@@ -332,9 +332,6 @@
     color: var(--text);
     font-weight: 600;
     font-size: 13px;
-  }
-  .who .e {
-    font-size: 12px;
   }
   .who span {
     overflow: hidden;

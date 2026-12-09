@@ -467,7 +467,7 @@ test('a PIN unlocks the locked extension; five wrong PINs turn it off', async ()
 test('with an authenticator app, sign-in asks for its code', async () => {
   // Turn it on in the web vault.
   await web.bringToFront();
-  await web.getByText(OWNER.email).last().click();
+  await web.getByRole('button', { name: /^Account:/ }).click();
   await web.getByRole('menuitem', { name: /Settings/ }).click();
   await web.getByText('Security', { exact: true }).first().click();
   await web.getByRole('button', { name: 'Set up' }).click();

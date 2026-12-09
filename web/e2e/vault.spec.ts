@@ -107,8 +107,8 @@ async function createAccount(page: Page, who: { email: string; password: string 
   return key!;
 }
 
-async function signOut(page: Page, email: string) {
-  await page.getByText(email).last().click();
+async function signOut(page: Page) {
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Sign out/ }).click();
   await expect(page.locator('input[type=password]')).toBeVisible({ timeout: 20_000 });
 }
@@ -173,7 +173,7 @@ test('items are encrypted before they leave the browser', async () => {
 
 test('signing out and back in decrypts the vault again', async () => {
   const page = owner.page;
-  await signOut(page, OWNER.email);
+  await signOut(page);
   await axe(page, 'sign in');
   await page.locator('input[type=password]').fill(OWNER.password);
   await page.locator('input[type=password]').press('Enter');
@@ -211,7 +211,7 @@ test('a new device needs the Secret Key; wrong logins look the same', async ({ b
 
 test('locking wipes the keys; unlocking needs only the password', async () => {
   const page = owner.page;
-  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
   await expect(page.getByText(/Locked/)).toBeVisible();
   await expect(page.getByText(MARKER_NAME)).toHaveCount(0);
@@ -227,7 +227,7 @@ test('locking wipes the keys; unlocking needs only the password', async () => {
 test('sharing with an invited user', async ({ browser }) => {
   test.skip(MODE !== 'multi', 'multi-user only');
   const page = owner.page;
-  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Settings/ }).click();
   await page.getByText('Admin', { exact: true }).first().click();
   await axe(page, 'admin');
@@ -253,7 +253,7 @@ test('sharing with an invited user', async ({ browser }) => {
   const ownerSees = await safetyNumberOn(page);
 
   // The friend sees the same number from their side.
-  await friend.page.getByText(FRIEND.email).last().click();
+  await friend.page.getByRole('button', { name: /^Account:/ }).click();
   await friend.page.getByRole('menuitem', { name: /Settings/ }).click();
   await friend.page.getByText('People', { exact: true }).first().click();
   await friend.page.getByLabel('Their email').fill(OWNER.email);
@@ -302,7 +302,7 @@ test('a changed key blocks sharing until it is verified again', async ({ browser
   await friend.page.locator('#password').fill(FRIEND.password);
   await friend.page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(friend.page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
-  await friend.page.getByText(FRIEND.email).last().click();
+  await friend.page.getByRole('button', { name: /^Account:/ }).click();
   await friend.page.getByRole('menuitem', { name: /Settings/ }).click();
   await friend.page.getByRole('button', { name: 'Delete account' }).click();
   await friend.page.locator('#dpw').fill(FRIEND.password);
@@ -310,7 +310,7 @@ test('a changed key blocks sharing until it is verified again', async ({ browser
   await friend.page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click();
   await expect(friend.page.locator('input[type=email], input[type=password]').first()).toBeVisible({ timeout: 30_000 });
 
-  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Settings/ }).click();
   await page.getByText('Admin', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Invite', exact: true }).click();
@@ -355,7 +355,7 @@ function totpCode(secret: string, offset = 0): string {
 }
 
 async function openSecurity(page: Page) {
-  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Settings/ }).click();
   await page.getByText('Security', { exact: true }).first().click();
 }
@@ -380,7 +380,7 @@ test('an authenticator app becomes a second sign-in step', async () => {
   await page.getByText('Back to vault').click();
 
   // Signing in now asks for a code after the master password.
-  await signOut(page, OWNER.email);
+  await signOut(page);
   await page.locator('input[type=password]').fill(OWNER.password);
   await page.locator('input[type=password]').press('Enter');
   await expect(page.getByLabel('Authentication code')).toBeVisible({ timeout: 60_000 });
@@ -429,7 +429,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   const passkeyCalls: string[] = [];
   const watch = (r: { url(): string }) => r.url().includes('/webauthn/login/') && passkeyCalls.push(r.url());
   page.on('request', watch);
-  await signOut(page, OWNER.email);
+  await signOut(page);
   await page.locator('#password').fill(OWNER.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
@@ -438,7 +438,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
 
   // Or the passkey alone, as on a new device: sign out and forget everything
   // this browser kept, Secret Key included.
-  await signOut(page, OWNER.email);
+  await signOut(page);
   await page.evaluate(async () => {
     for (const { name } of await indexedDB.databases()) if (name) indexedDB.deleteDatabase(name);
     localStorage.clear();
@@ -451,7 +451,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
 
   // Locking: the master password still unlocks this browser.
-  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('menuitem', { name: /Lock/ }).click();
   await page.locator('input[type=password]').fill(OWNER.password);
   await page.locator('input[type=password]').press('Enter');
@@ -464,7 +464,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('Passkey removed').first()).toBeVisible();
   await page.getByText('Back to vault').click();
-  await signOut(page, OWNER.email);
+  await signOut(page);
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await expect(page.getByRole('alert')).toContainText('isn’t registered', { timeout: 30_000 });
   await page.locator('#password').fill(OWNER.password);
