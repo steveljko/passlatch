@@ -452,6 +452,17 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await page.locator('input[type=password]').press('Enter');
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
 
+  // Either one is enough: the master password no longer asks for the passkey.
+  const mfaCalls: string[] = [];
+  const watch = (r: { url(): string }) => r.url().includes('/webauthn/login/') && mfaCalls.push(r.url());
+  page.on('request', watch);
+  await signOut(page, OWNER.email);
+  await page.locator('#password').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  page.off('request', watch);
+  expect(mfaCalls).toEqual([]);
+
   // Stopping sign-in: the passkey is turned away, with a reason.
   await openSecurity(page);
   await page.getByRole('button', { name: 'Stop sign-in' }).click();
