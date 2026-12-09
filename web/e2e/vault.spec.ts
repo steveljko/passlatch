@@ -275,6 +275,12 @@ test('sharing with an invited user', async ({ browser }) => {
   await friend.page.getByText(MARKER_NAME).first().click();
   await friend.page.getByRole('button', { name: 'Reveal password' }).click();
   await expect(friend.page.getByText(MARKER_SECRET)).toBeVisible();
+  // Signed by the owner, whose key the friend verified; waits to be accepted.
+  await expect(friend.page.getByText(`${OWNER.email} shared this with you`)).toBeVisible();
+  await expect(friend.page.getByText('You have not compared')).toHaveCount(0);
+  await friend.page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(friend.page.getByText('Added to your vault')).toBeVisible();
+  await expect(friend.page.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
 
   expect(friend.leaks).toEqual([]);
   expect(await storedPlaintext(friend.page)).toEqual([]);

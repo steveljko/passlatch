@@ -48,6 +48,10 @@ export interface MetaData {
   /** Pinned sharing keys of other people, by email (see crypto/fingerprint).
    *  By email, not user ID: a server could pair an email with a new ID. */
   contacts?: Record<string, Contact>;
+  /** Items shared with me that I accepted, by item ID: the sender's email
+   *  as it was confirmed then, or '' for an older, unsigned share. Shared
+   *  items stay out of autofill until accepted. */
+  accepted?: Record<string, string>;
 }
 
 export interface Contact {

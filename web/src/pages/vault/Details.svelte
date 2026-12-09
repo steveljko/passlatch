@@ -34,7 +34,10 @@
   const folder = $derived(folderPath(vault.meta.folders, d.folderId).join(' / '));
   const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
-  const owner = $derived(item.permission === 'owner' ? 'You' : (d.ownerEmail ?? 'Someone else'));
+  /** Who shared it, as its signature confirms: never the email written
+   *  inside the item, which whoever made it could set to anything. */
+  const share = $derived(vault.shareInfo(item));
+  const owner = $derived(item.permission === 'owner' ? 'You' : (share?.sender ?? 'Unknown sender'));
   const canEdit = $derived(item.permission !== 'read');
 
   // Reset per item; load the access list and activity.
@@ -73,6 +76,15 @@
       toast.show(item.permission === 'owner' ? 'Item deleted' : 'Removed from your vault');
     } catch {
       toast.show('Could not delete the item');
+    }
+  }
+
+  async function accept() {
+    try {
+      await vault.accept(item);
+      toast.show('Added to your vault');
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : 'Could not accept the item');
     }
   }
 
@@ -188,6 +200,24 @@
     <section>
       <div class="sec-head"><h3>Shared with you</h3></div>
       <p class="muted small">{owner} shared this with you · <span class="pill">{item.permission === 'edit' ? 'Can edit' : 'Can read'}</span></p>
+      {#if share?.status === 'invalid'}
+        <p class="error-text" role="alert">
+          Who shared this cannot be confirmed: its signature does not match {share.sender ? `${share.sender}’s key` : 'the owner'}. Do not use it, and remove it from your vault.
+        </p>
+      {:else if share?.status === 'unsigned'}
+        <p class="error-text">Shared before passlatch signed shares, so who shared it cannot be confirmed. Ask the owner to share it again.</p>
+      {:else if share?.status === 'unverified'}
+        <p class="muted small">You have not compared the safety number with {share.sender} yet (Settings → People).</p>
+      {:else if share?.status === 'checking'}
+        <p class="muted small">Checking who shared this…</p>
+      {/if}
+      {#if share && !share.accepted && share.status !== 'invalid'}
+        <p class="muted small">Until you accept it, the browser extension does not offer it.</p>
+        <div class="accept">
+          <button class="btn btn-primary sm" disabled={share.status === 'checking'} onclick={accept}>Accept</button>
+          <button class="btn btn-secondary sm" onclick={() => (confirmDelete = true)}>Remove</button>
+        </div>
+      {/if}
     </section>
   {/if}
 
@@ -330,6 +360,11 @@
   }
   .expired {
     color: var(--danger);
+  }
+  .accept {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
   }
   .notes {
     white-space: pre-wrap;

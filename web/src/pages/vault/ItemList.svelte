@@ -4,6 +4,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Tile from '../../lib/ui/Tile.svelte';
   import { isExpired } from '../../lib/vault/filter';
+  import { vault } from '../../lib/vault/store.svelte';
   import { isWeak } from '../../lib/crypto/strength';
   import { prefs } from '../../lib/prefs/prefs.svelte';
   import type { VaultItem } from '../../lib/vault/types';
@@ -60,6 +61,7 @@
                   {it.data.name || 'Untitled'}
                   {#if prefs.highlightWeak && isExpired(it)}<span class="flag" title="Expired">expired</span>{:else if prefs.highlightWeak && isWeak(it.data.password)}<span class="flag" title="Weak password">weak</span>{/if}
                   {#if it.permission !== 'owner'}<Icon name="users" size={12} label="Shared with you" />{/if}
+                  {#if it.permission !== 'owner' && !vault.usable(it)}<span class="flag" title="Shared with you: open it to accept or remove it">new</span>{/if}
                 </span>
                 <span class="user">{it.data.username || ' '}</span>
               </span>

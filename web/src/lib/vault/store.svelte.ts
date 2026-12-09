@@ -7,7 +7,7 @@ import { decryptItem, encryptItem } from '../crypto/items';
 import { keyId, safetyNumber } from '../crypto/fingerprint';
 import { decodePublicBundle, generateItemKey, publicKeysOf, wrapItemKey, type PublicKeys } from '../crypto/keys';
 import { keys } from '../crypto/session';
-import { sealItemKeyFor, unwrapItemKey } from '../crypto/sharing';
+import { parseSharedWrap, sealItemKeyFor, unwrapItemKey, verifySharedWrap, type ShareSender } from '../crypto/sharing';
 import { VaultCache } from './cache';
 import { emptyMeta, folderSubtree, uuidv7, type AnyItemData, type Contact, type Folder, type ItemData, type MetaData, type Permission, type VaultItem } from './types';
 
@@ -37,6 +37,8 @@ class Vault {
   offline = $state(false);
   /** Items that failed to decrypt (shown as a warning, never silently dropped). */
   unreadable = $state(0);
+  /** What was checked about each item shared with me, by item ID. */
+  shareChecks = $state.raw<Record<string, ShareCheck>>({});
 
   #userId = '';
   #email = '';
@@ -46,6 +48,9 @@ class Vault {
   #cursor: string | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
   #syncing: Promise<void> | null = null;
+  /** Senders' keys as the server gives them, looked up once per email. */
+  #senderKeys = new Map<string, Promise<{ userId: string; pub: PublicKeys } | null>>();
+  #checking: Promise<void> | null = null;
 
   constructor() {
     keys.onLock(() => this.clear());
@@ -157,6 +162,139 @@ class Vault {
     this.items = items;
     this.meta = meta ?? emptyMeta();
     this.unreadable = unreadable;
+    void this.#checkShares();
+  }
+
+  // ---- who shared what with me ----
+
+  /**
+   * Check the signature on every shared item's key: which email signed it,
+   * whether that is the item's owner, and with which key. Runs after each
+   * rebuild for wraps not yet checked.
+   */
+  #checkShares(): Promise<void> {
+    return (this.#checking ??= this.#doCheckShares().finally(() => {
+      this.#checking = null;
+      // Rows that arrived meanwhile.
+      if ([...this.#rows.values()].some((r) => this.#needsCheck(r))) void this.#checkShares();
+    }));
+  }
+
+  /** Wait until every shared item present has been checked (as far as
+   *  the server can be reached). */
+  async checkShares(): Promise<void> {
+    await this.#checkShares();
+    while (this.#checking) await this.#checking;
+  }
+
+  #needsCheck(row: ApiItem): boolean {
+    if (row.permission === 'owner' || !keys.unlocked) return false;
+    const c = this.shareChecks[row.id];
+    return !c || c.wrap !== row.wrappedItemKey;
+  }
+
+  async #doCheckShares(): Promise<void> {
+    const priv = keys.privateKeys();
+    const rows = [...this.#rows.values()].filter((r) => this.#needsCheck(r));
+    if (!priv || !rows.length) return;
+    const myKem = publicKeysOf(priv).kem;
+    const next: Record<string, ShareCheck> = {};
+    for (const row of rows) {
+      const wrap = row.wrappedItemKey;
+      let c: ShareCheck;
+      try {
+        const w = parseSharedWrap(fromBase64(wrap));
+        if (!w.signed) {
+          c = { wrap, sender: null, keyId: null, ok: true };
+        } else {
+          const email = w.email.toLowerCase();
+          const sender = await this.#senderKey(email);
+          if (sender === undefined) continue; // offline: try again later
+          const ok = !!sender && w.email === email && sender.userId === row.ownerId && verifySharedWrap(w, row.id, myKem, sender.pub.sig);
+          c = { wrap, sender: email, keyId: ok ? keyId(sender!.pub) : null, ok };
+        }
+      } catch {
+        c = { wrap, sender: null, keyId: null, ok: false };
+      }
+      next[row.id] = c;
+    }
+    if (keys.unlocked && Object.keys(next).length) this.shareChecks = { ...this.shareChecks, ...next };
+  }
+
+  /** The sender's key, null if the server has none, undefined if it could not be asked. */
+  async #senderKey(email: string): Promise<{ userId: string; pub: PublicKeys } | null | undefined> {
+    let p = this.#senderKeys.get(email);
+    if (!p) {
+      p = this.lookup(email).then(
+        (u) => (u.email?.toLowerCase() === email && u.userId && u.publicKey ? { userId: u.userId, pub: decodePublicBundle(fromBase64(u.publicKey)) } : null),
+        (err: unknown) => {
+          this.#senderKeys.delete(email);
+          if (err instanceof ApiError && err.status === 404) return null;
+          throw err;
+        },
+      );
+      this.#senderKeys.set(email, p);
+    }
+    return p.catch(() => undefined);
+  }
+
+  /**
+   * Who shared an item with me and how sure that is:
+   *  - 'checking': not checked yet;
+   *  - 'verified': signed with the key I compared the safety number of;
+   *  - 'unverified': signed by the owner with the key the server gives
+   *    for them, not compared yet;
+   *  - 'unsigned': an older share, from before shares were signed;
+   *  - 'invalid': a bad signature, signed by someone who is not the
+   *    owner, or with a key other than the one pinned for them.
+   * Undefined for my own items.
+   */
+  shareInfo(item: Pick<VaultItem, 'id' | 'permission'>): ShareInfo | undefined {
+    if (item.permission === 'owner') return undefined;
+    const c = this.shareChecks[item.id];
+    const accepted = this.meta.accepted?.[item.id];
+    const base = { accepted: accepted !== undefined };
+    if (!c) return { ...base, sender: null, status: 'checking' };
+    if (!c.ok) return { ...base, sender: c.sender, status: 'invalid' };
+    if (!c.sender) return { ...base, sender: null, status: 'unsigned' };
+    const pinned = this.meta.contacts?.[c.sender];
+    if (pinned && pinned.keyId !== c.keyId) return { ...base, sender: c.sender, status: 'invalid' };
+    return { ...base, sender: c.sender, status: pinned?.verified ? 'verified' : 'unverified' };
+  }
+
+  /**
+   * Whether an item may be offered for filling and listed by the browser
+   * extension: my own, or shared with me, accepted, and still from the
+   * sender I accepted it from.
+   */
+  usable(item: VaultItem): boolean {
+    if (item.permission === 'owner') return true;
+    const info = this.shareInfo(item);
+    const acceptedFrom = this.meta.accepted?.[item.id];
+    if (!info || acceptedFrom === undefined) return false;
+    if (info.status === 'verified' || info.status === 'unverified') return acceptedFrom === '' || info.sender === acceptedFrom;
+    // Unsigned only if it was unsigned when accepted: once signed, a share
+    // cannot go back to unsigned unnoticed.
+    return info.status === 'unsigned' && acceptedFrom === '';
+  }
+
+  /** My items and the shared ones I accepted. */
+  usableItems(): VaultItem[] {
+    return this.items.filter((i) => this.usable(i));
+  }
+
+  /** Accept an item shared with me; pins the sender's key on first use. */
+  async accept(item: VaultItem): Promise<void> {
+    const info = this.shareInfo(item);
+    if (!info || info.status === 'checking') throw new Error('Still checking who shared this. Try again in a moment.');
+    if (info.status === 'invalid') throw new Error('This item cannot be accepted: who shared it could not be confirmed.');
+    const contacts = { ...this.meta.contacts };
+    const c = this.shareChecks[item.id];
+    if (info.sender && c?.keyId && !contacts[info.sender]) {
+      const sender = await this.#senderKey(info.sender);
+      if (sender) contacts[info.sender] = { email: info.sender, userId: sender.userId, keyId: c.keyId, verified: false, at: new Date().toISOString() };
+    }
+    await this.saveMeta({ ...this.meta, contacts, accepted: { ...this.meta.accepted, [item.id]: info.sender ?? '' } });
   }
 
   #view(row: ApiItem, data: ItemData): VaultItem {
@@ -340,10 +478,17 @@ class Vault {
     return (r.access ?? []).map((a) => ({ userId: a.userId!, email: a.email ?? '', permission: a.permission! }));
   }
 
+  /** Me, signing what I share. */
+  #sender(): ShareSender {
+    const priv = keys.privateKeys();
+    if (!priv) throw new Error('Your sharing keys are not available on this device.');
+    return { email: this.#email, priv };
+  }
+
   async share(item: VaultItem, email: string, permission: 'edit' | 'read'): Promise<void> {
     const { userId, pub } = await this.#keyFor(email);
     const row = this.#rows.get(item.id)!;
-    const wrapped = sealItemKeyFor(pub, this.#itemKey(row), item.id);
+    const wrapped = sealItemKeyFor(this.#sender(), pub, this.#itemKey(row), item.id);
     await call(api.POST('/items/{id}/access', { params: { path: { id: item.id } }, body: { userId, wrappedItemKey: toBase64(wrapped), permission } }));
     if (!item.data.ownerEmail) await this.update(item.id, item.version, { ...item.data, ownerEmail: this.#email }).catch(() => undefined);
   }
@@ -364,11 +509,12 @@ class Vault {
   }
 
   async rotate(item: VaultItem, keep: AccessEntry[]): Promise<void> {
+    const sender = this.#sender();
     const newKey = generateItemKey();
     const access: { userId: string; permission: Permission; wrappedItemKey: string }[] = [{ userId: this.#userId, permission: 'owner', wrappedItemKey: toBase64(wrapItemKey(keys.vaultKey(), newKey, item.id)) }];
     for (const a of keep) {
       const { pub } = await this.#keyFor(a.email); // a swapped key would get the new item key
-      access.push({ userId: a.userId, permission: a.permission, wrappedItemKey: toBase64(sealItemKeyFor(pub, newKey, item.id)) });
+      access.push({ userId: a.userId, permission: a.permission, wrappedItemKey: toBase64(sealItemKeyFor(sender, pub, newKey, item.id)) });
     }
     const { ciphertext, nonce } = encryptItem(newKey, item.id, item.version + 1, item.data);
     const row = await call(api.POST('/items/{id}/rotate', { params: { path: { id: item.id } }, body: { version: item.version, ciphertext: toBase64(ciphertext), nonce: toBase64(nonce), access } }));
@@ -379,6 +525,11 @@ class Vault {
   /** Remove an item shared with me from my vault. */
   async leave(item: VaultItem): Promise<void> {
     await this.revoke(item, this.#userId, false);
+    if (this.meta.accepted?.[item.id] !== undefined) {
+      const { [item.id]: _gone, ...accepted } = this.meta.accepted;
+      void _gone;
+      await this.saveMeta({ ...this.meta, accepted }).catch(() => undefined);
+    }
   }
 
   /** Lock or sign-out: drop decrypted items and stop syncing. */
@@ -394,12 +545,34 @@ class Vault {
     this.meta = emptyMeta();
     this.ready = false;
     this.unreadable = 0;
+    this.shareChecks = {};
+    this.#senderKeys.clear();
   }
 }
 
 export const vault = new Vault();
 
 export type PeerStatus = 'new' | 'unverified' | 'verified' | 'changed';
+
+/** The result of checking a shared item's key wrap (see shareInfo). */
+export interface ShareCheck {
+  /** The wrap that was checked; a new one (key rotation) is checked again. */
+  wrap: string;
+  /** The email that signed it, null for an unsigned wrap. */
+  sender: string | null;
+  /** keyId of the key it verified with. */
+  keyId: string | null;
+  ok: boolean;
+}
+
+export type ShareStatus = 'checking' | 'verified' | 'unverified' | 'unsigned' | 'invalid';
+
+export interface ShareInfo {
+  /** Who signed the share; null when that is not known. */
+  sender: string | null;
+  status: ShareStatus;
+  accepted: boolean;
+}
 
 export interface Peer {
   userId: string;

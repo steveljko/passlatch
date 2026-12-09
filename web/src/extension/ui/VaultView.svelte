@@ -22,10 +22,12 @@
       .catch(() => undefined);
   });
 
-  const forPageAll = $derived(itemsForPage(vault.items, page));
+  const forPageAll = $derived(itemsForPage(vault.usableItems(), page));
   const forPage = $derived(q ? [] : forPageAll);
-  const list = $derived(search(vault.items, q));
+  const list = $derived(search(vault.usableItems(), q));
   const opened = $derived(openId ? vault.get(openId) : undefined);
+  /** Shared with me, not accepted yet: not offered here until accepted. */
+  const waiting = $derived(vault.items.filter((i) => i.permission !== 'owner' && !vault.usable(i)).length);
 
   function use(f: () => unknown) {
     void session.touch();
@@ -89,6 +91,7 @@
         <p class="muted pad">{q ? 'Nothing matches.' : 'Your vault is empty.'}</p>
       {/if}
       {#if vault.offline}<p class="muted pad small">Offline: showing what this browser had.</p>{/if}
+      {#if waiting}<p class="muted pad small">{waiting === 1 ? '1 item shared with you is' : `${waiting} items shared with you are`} waiting. Accept {waiting === 1 ? 'it' : 'them'} in the web app to use {waiting === 1 ? 'it' : 'them'} here.</p>{/if}
     {/if}
   </div>
 {/if}

@@ -18,7 +18,7 @@
   let seen = () => true;
 
   const host = $derived(pageHost(tab?.url));
-  const items = $derived(vault.ready && host ? itemsForPage(vault.items, host) : []);
+  const items = $derived(vault.ready && host ? itemsForPage(vault.usableItems(), host) : []);
 
   onMount(() => {
     seen = visibility(box);

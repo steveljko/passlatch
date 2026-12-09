@@ -20,7 +20,7 @@ import {
   wrapPrivateKeys,
   wrapVaultKey,
 } from './keys';
-import { openSharedItemKey, sealItemKeyFor, unwrapItemKey } from './sharing';
+import { openSharedItemKey, parseSharedWrap, sealItemKeyFor, unwrapItemKey, verifySharedWrap } from './sharing';
 import { sodium } from './sodium';
 
 const flip = (b: Uint8Array, i: number) => {
@@ -143,14 +143,38 @@ describe('sharing (X-Wing)', () => {
     const alice = generateAccountKeys();
     const bob = generateAccountKeys();
     const ik = generateItemKey();
-    const w = sealItemKeyFor(decodePublicBundle(encodePublicBundle(bob.priv)), ik, 'item-1');
+    const bobPub = decodePublicBundle(encodePublicBundle(bob.priv));
+    const w = sealItemKeyFor({ email: 'Alice@Example.com', priv: alice.priv }, bobPub, ik, 'item-1');
     expect(w.length).toBeLessThan(4096);
     expect(openSharedItemKey(bob.priv, w, 'item-1')).toEqual(ik);
     expect(unwrapItemKey(generateVaultKey(), bob.priv, w, 'item-1')).toEqual(ik);
     expect(() => openSharedItemKey(alice.priv, w, 'item-1')).toThrow();
     expect(() => openSharedItemKey(bob.priv, w, 'item-2')).toThrow(DecryptError);
     expect(() => openSharedItemKey(bob.priv, flip(w, 500), 'item-1')).toThrow();
-    expect(() => openSharedItemKey(bob.priv, flip(w, w.length - 2), 'item-1')).toThrow(DecryptError);
+    expect(() => openSharedItemKey(bob.priv, flip(w, w.length - 64 - 2), 'item-1')).toThrow(DecryptError);
+  });
+
+  it('signs a shared key: who sent it, for which item, for whom', () => {
+    const alice = generateAccountKeys();
+    const bob = generateAccountKeys();
+    const mallory = generateAccountKeys();
+    const bobPub = decodePublicBundle(encodePublicBundle(bob.priv));
+    const w = sealItemKeyFor({ email: 'alice@example.com', priv: alice.priv }, bobPub, generateItemKey(), 'item-1');
+    const p = parseSharedWrap(w);
+    expect(p.signed && p.email).toBe('alice@example.com');
+    expect(verifySharedWrap(p, 'item-1', bobPub.kem, alice.pub.sig)).toBe(true);
+    // Not alice's key, not this item, not for this recipient.
+    expect(verifySharedWrap(p, 'item-1', bobPub.kem, mallory.pub.sig)).toBe(false);
+    expect(verifySharedWrap(p, 'item-2', bobPub.kem, alice.pub.sig)).toBe(false);
+    expect(verifySharedWrap(p, 'item-1', mallory.pub.kem, alice.pub.sig)).toBe(false);
+    // Any change to the wrap or the claimed sender breaks it.
+    expect(verifySharedWrap(parseSharedWrap(flip(w, 500)), 'item-1', bobPub.kem, alice.pub.sig)).toBe(false);
+    expect(verifySharedWrap(parseSharedWrap(flip(w, 4)), 'item-1', bobPub.kem, alice.pub.sig)).toBe(false);
+    expect(verifySharedWrap(parseSharedWrap(flip(w, w.length - 1)), 'item-1', bobPub.kem, alice.pub.sig)).toBe(false);
+    // Mallory signing in alice's name does not verify as alice.
+    const forged = sealItemKeyFor({ email: 'alice@example.com', priv: mallory.priv }, bobPub, generateItemKey(), 'item-1');
+    expect(verifySharedWrap(parseSharedWrap(forged), 'item-1', bobPub.kem, alice.pub.sig)).toBe(false);
+    expect(() => parseSharedWrap(w.subarray(0, w.length - 1))).toThrow(DecryptError);
   });
 });
 

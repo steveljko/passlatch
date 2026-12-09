@@ -25,7 +25,7 @@
   let shown = false;
   let seen = () => true;
 
-  const matches = $derived(cap && vault.ready ? itemsForPage(vault.items, cap.host) : []);
+  const matches = $derived(cap && vault.ready ? itemsForPage(vault.usableItems(), cap.host) : []);
   /** Items saved for exactly this host. Only these can be updated from
    *  here: a page on a subdomain (user content, a compromised blog) must
    *  not be able to rewrite the password saved for the parent domain. */

@@ -1,8 +1,11 @@
 // The vault store against the mock backend: real crypto, real request code.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { setCsrf } from '../api/client';
+import { api, call, setCsrf } from '../api/client';
 import { opaqueLogin, unlockWithPassword, WrongCredentials, WrongSecretKey } from '../app/account';
+import { fromBase64, toBase64 } from '../crypto/bytes';
+import { decodePublicBundle } from '../crypto/keys';
 import { keys } from '../crypto/session';
+import { sealItemKeyFor } from '../crypto/sharing';
 import { generateSecretKey } from '../crypto/secretkey';
 import { DEMO, FRIEND, installMock } from './mock/seed';
 import { state } from './mock/server';
@@ -95,6 +98,14 @@ describe('vault store (mock backend)', () => {
 
     await signIn('pat@passlatch.dev', 'pat-password-long', friendSecretKey);
     expect(vault.items.find((i) => i.id === id)?.data.password).toBe('shared-pw');
+    // Signed by the owner, but waiting to be accepted before autofill sees it.
+    await vault.checkShares();
+    const got = vault.get(id)!;
+    expect(vault.shareInfo(got)).toEqual({ sender: DEMO.email, status: 'unverified', accepted: false });
+    expect(vault.usable(got)).toBe(false);
+    await vault.accept(got);
+    expect(vault.usable(vault.get(id)!)).toBe(true);
+    expect(vault.meta.contacts?.[DEMO.email]?.verified).toBe(false); // pinned on first use
     const patVaultCursorItems = vault.items.length;
     keys.lock();
     vault.clear();
@@ -111,5 +122,23 @@ describe('vault store (mock backend)', () => {
 
     await signIn('pat@passlatch.dev', 'pat-password-long', friendSecretKey);
     expect(vault.items.length).toBe(patVaultCursorItems - 1);
+  });
+
+  it('marks a share signed in someone else\'s name as invalid and will not accept it', async () => {
+    await signIn(DEMO.email, DEMO.password, demoSecretKey);
+    const id = await vault.create(newItemData({ name: 'Your bank (really)', url: 'https://bank.example', password: 'x' }));
+    const pat = await vault.lookup('pat@passlatch.dev');
+    // DEMO signs, but claims to be FRIEND.
+    const forged = sealItemKeyFor({ email: FRIEND.email, priv: keys.privateKeys()! }, decodePublicBundle(fromBase64(pat.publicKey!)), keys.itemKey(id)!, id);
+    await call(api.POST('/items/{id}/access', { params: { path: { id } }, body: { userId: pat.userId!, wrappedItemKey: toBase64(forged), permission: 'read' } }));
+    keys.lock();
+    vault.clear();
+
+    await signIn('pat@passlatch.dev', 'pat-password-long', friendSecretKey);
+    await vault.checkShares();
+    const got = vault.get(id)!;
+    expect(vault.shareInfo(got)?.status).toBe('invalid');
+    expect(vault.usable(got)).toBe(false);
+    await expect(vault.accept(got)).rejects.toThrow(/cannot be accepted/);
   });
 });

@@ -164,6 +164,14 @@ first if you set it. Back up the data volume before, as for any upgrade.
 | Admin area | no (404) | list, disable, delete accounts; invites; sign-up policy; audit log; passkey reset |
 | Deleting the account | refused; remove the data volume instead | allowed (not for the last admin) |
 
+**Items shared with you** are signed by the person who shared them, so
+nobody else, not even the server, can put an item in your vault in their
+name. A shared item shows who shared it and waits until you accept it (or
+remove it); until then the browser extension neither lists nor fills it.
+An item whose signature does not check out cannot be accepted. Items
+shared before shares were signed say so; ask the owner to share them
+again.
+
 `GET /api/v1/server-info` (no auth) tells the front end the mode, sign-up
 policy, server version, minimum supported client version and enabled
 features.

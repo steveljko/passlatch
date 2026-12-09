@@ -121,6 +121,9 @@ export async function installMock(): Promise<void> {
   // One item with a share the demo user owns.
   const gh = vault.items.find((i) => i.data.name === 'Slack');
   if (gh) await vault.share(gh, FRIEND.email, 'read');
+  // The friend's shares, accepted, as they would be after a first look.
+  await vault.checkShares();
+  for (const it of vault.items.filter((i) => i.permission !== 'owner')) await vault.accept(vault.get(it.id)!);
   await signOutSeed();
 
   // Pretend this device signed in before: the Secret Key is stored and the email remembered.

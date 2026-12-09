@@ -85,8 +85,10 @@ export function unwrapPrivateKeys(vaultKey: Uint8Array, wrapped: Uint8Array): Pr
 
 /** Item keys wrapped for their owner: 0x01 ‖ nonce ‖ ciphertext. */
 export const WRAP_OWN = 0x01;
-/** Item keys wrapped for another user with X-Wing: 0x02 ‖ … (sharing.ts). */
+/** Item keys wrapped for another user with X-Wing, unsigned (older): 0x02 ‖ … (sharing.ts). */
 export const WRAP_SHARED = 0x02;
+/** Item keys wrapped for another user with X-Wing and signed by the sender: 0x03 ‖ … (sharing.ts). */
+export const WRAP_SIGNED = 0x03;
 
 export const itemKeyAD = (itemId: string): Uint8Array => utf8(AD_ITEM_KEY + itemId);
 
