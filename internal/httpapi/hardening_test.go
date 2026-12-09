@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"net/http"
 	"testing"
 )
@@ -35,5 +36,15 @@ func TestLoginLockoutIsPerNetwork(t *testing.T) {
 	v6.Header = http.Header{"X-Forwarded-For": {"2001:db8:1:1ff::2"}}
 	if r, _ := v6.Login("admin password"); r.Status != 429 {
 		t.Fatalf("another address in the same /56: %d", r.Status)
+	}
+}
+
+func TestUntrustedProxyWarnsOnce(t *testing.T) {
+	env, admin := setupServer(t, "sqlite", "single", nil)
+	admin.Header = http.Header{"X-Forwarded-For": {"203.0.113.9"}}
+	admin.Must(200, "GET", "/api/v1/session", nil, nil)
+	admin.Must(200, "GET", "/api/v1/session", nil, nil)
+	if n := bytes.Count(env.Logs.Bytes(), []byte("PASSLATCH_TRUSTED_PROXIES")); n != 1 {
+		t.Fatalf("want one warning, got %d", n)
 	}
 }

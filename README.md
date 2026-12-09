@@ -313,6 +313,13 @@ their second factors so they can set the app up again.
 Run passlatch on loopback and put a TLS-terminating proxy in front. Set
 `PASSLATCH_PUBLIC_URL` to the public URL and `PASSLATCH_TRUSTED_PROXIES` to
 the proxy's address so rate limits and the audit log see real client IPs.
+This matters even when the proxy runs on the same host: with a published
+container port the server sees the container network's gateway (for
+example `10.88.0.1` under Podman, `172.17.0.1` under Docker), not
+`127.0.0.1`, so trust that address. Without it every client shares one
+rate limit, so one person's failed sign-ins can lock everyone out. The
+server logs a warning the first time a proxied request arrives from an
+address it does not trust.
 
 **Caddy** (`deploy/Caddyfile`), automatic certificates:
 

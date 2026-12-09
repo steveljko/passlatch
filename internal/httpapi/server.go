@@ -67,6 +67,8 @@ type Server struct {
 	// together. Its threshold is high: per-network failures lock out
 	// early (see loginKeys), so one attacker cannot lock someone out.
 	accounts Limiter
+	// proxyHint warns once when requests look proxied but no proxy is trusted.
+	proxyHint sync.Once
 
 	logins   *auth.Ephemeral[pendingLogin]
 	regs     *auth.Ephemeral[pendingRegistration]

@@ -70,6 +70,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		b := make([]byte, 8)
 		_, _ = rand.Read(b)
 		ri := &reqInfo{id: hex.EncodeToString(b), ip: s.clientIP(r)}
+		s.checkProxySetup(r)
 		w.Header().Set("X-Request-Id", ri.id)
 		sw := &statusWriter{ResponseWriter: w}
 		defer func() {
@@ -208,6 +209,30 @@ func (s *Server) clientIP(r *http.Request) string {
 		peer = a
 	}
 	return peer.String()
+}
+
+// checkProxySetup warns once when a request carries X-Forwarded-For from
+// a peer that is not a trusted proxy. Behind a reverse proxy that means
+// every client looks like the proxy: rate limits and lockouts then hit all
+// users at once, and the audit log shows one address for everyone.
+func (s *Server) checkProxySetup(r *http.Request) {
+	if r.Header.Get("X-Forwarded-For") == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || s.trusted(peer.Unmap()) {
+		return
+	}
+	s.proxyHint.Do(func() {
+		s.log.Warn("a request came through a proxy that is not trusted, so its client address is ignored; "+
+			"if passlatch runs behind a reverse proxy, set PASSLATCH_TRUSTED_PROXIES to the proxy's address, "+
+			"or all clients share one rate limit and one address in the audit log",
+			"peer", peer.Unmap().String())
+	})
 }
 
 func (s *Server) trusted(a netip.Addr) bool {

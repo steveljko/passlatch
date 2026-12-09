@@ -1,6 +1,10 @@
 # Minimal Caddyfile: automatic HTTPS for your domain, proxied to passlatch.
-# Set PASSLATCH_PUBLIC_URL=https://vault.example.com and, if Caddy runs on
-# another host or container, PASSLATCH_TRUSTED_PROXIES to Caddy's address.
+# Set PASSLATCH_PUBLIC_URL=https://vault.example.com and
+# PASSLATCH_TRUSTED_PROXIES to the address passlatch sees Caddy connect
+# from: Caddy's address on another host or container, or, with a published
+# container port, the container network's gateway (e.g. 10.88.0.1 under
+# Podman, 172.17.0.1 under Docker). Otherwise all clients share one rate
+# limit. passlatch logs a warning when this looks wrong.
 vault.example.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080
