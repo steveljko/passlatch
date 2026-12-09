@@ -13,7 +13,7 @@
   /** Chosen "use master password" over the PIN. */
   let usePassword = $state(false);
 
-  const pinMode = $derived(session.quick.pin && !session.quick.due && !usePassword);
+  const pinMode = $derived(session.quick.pin && !usePassword);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -36,9 +36,6 @@
 <form class="f" class:embedded onsubmit={submit}>
   <h1 class="display">Locked</h1>
   <p class="muted">{session.email}</p>
-  {#if session.quick.due && session.quick.pin}
-    <p class="muted note">Enter your master password: passlatch asks for it every 14 days so you keep it in memory. The PIN works again after that.</p>
-  {/if}
   {#if pinMode}
     <label class="label" for="pin">PIN</label>
     <!-- svelte-ignore a11y_autofocus -->
@@ -52,7 +49,7 @@
   <button class="btn btn-primary" disabled={busy || (pinMode ? pin.length < MIN_PIN_LENGTH : !password)}>
     {busy ? 'Unlocking…' : pinMode ? 'Unlock with PIN' : 'Unlock'}
   </button>
-  {#if session.quick.pin && !session.quick.due}
+  {#if session.quick.pin}
     <button type="button" class="link" onclick={() => ((usePassword = !usePassword), (error = null))}>
       {usePassword ? 'Use PIN instead' : 'Use master password instead'}
     </button>
@@ -81,9 +78,6 @@
   p {
     margin: 0 0 6px;
     font-size: 13px;
-  }
-  .note {
-    line-height: 1.45;
   }
   .btn {
     margin-top: 8px;

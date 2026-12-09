@@ -6,8 +6,8 @@
 // non-extractable WebCrypto key kept next to it. Five wrong PINs erase it.
 //
 // It does not replace the server sign-in (OPAQUE needs the master password),
-// so it works only while the server session lasts, and the master
-// password is asked again after MASTER_PASSWORD_EVERY_DAYS.
+// so it works only while the server session lasts: until the browser closes
+// (the session token is kept in memory) or the server ends the session.
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { openPacked, sealPacked } from '../../lib/crypto/aead';
@@ -16,7 +16,6 @@ import { getMeta, setMeta } from '../../lib/crypto/device';
 import { slow } from '../../lib/crypto/slow';
 import { ext } from './browser';
 
-export const MASTER_PASSWORD_EVERY_DAYS = 14;
 export const MAX_PIN_TRIES = 5;
 export const MIN_PIN_LENGTH = 6;
 /** Argon2id for the PIN: 64 MiB, 3 passes, as for the master password. */
@@ -38,15 +37,11 @@ export interface QuickRecord {
   v: 1;
   email: string;
   userId: string;
-  /** When the master password was last entered in the extension. */
-  passwordAt: number;
   pin?: PinWrap;
 }
 
 export interface QuickState {
   pin: boolean;
-  /** The master password is due: quick unlock is paused until it is entered. */
-  due: boolean;
 }
 
 /** The keys quick unlock hands back. */
@@ -69,7 +64,6 @@ export class QuickUnavailable extends Error {}
 
 const metaKey = (email: string) => 'quick:' + email;
 const ad = (r: Pick<QuickRecord, 'email' | 'userId'>, method: 'pin') => `passlatch/v1/ext-quick/${method}/${r.userId}/${r.email}`;
-const DAY = 86_400_000;
 
 export const readRecord = (email: string) => getMeta<QuickRecord>(metaKey(email)).catch(() => undefined);
 
@@ -94,11 +88,8 @@ async function syncFlag(email: string, on: boolean): Promise<void> {
   await ext.storage.local.set({ quickUnlock: cur });
 }
 
-export function stateOf(r: QuickRecord | undefined, now = Date.now()): QuickState {
-  return {
-    pin: !!r?.pin,
-    due: !!r && now - r.passwordAt > MASTER_PASSWORD_EVERY_DAYS * DAY,
-  };
+export function stateOf(r: QuickRecord | undefined): QuickState {
+  return { pin: !!r?.pin };
 }
 
 const bundle = (k: Unwrapped) => concat(k.vaultKey, k.secretKey);
@@ -107,16 +98,10 @@ function unbundle(b: Uint8Array): Unwrapped {
   return { vaultKey: b.slice(0, VAULT_KEY_BYTES), secretKey: b.slice(VAULT_KEY_BYTES) };
 }
 
-/** The master password was just entered: restart the 14-day clock. */
-export async function notePassword(email: string): Promise<void> {
-  const r = await readRecord(email);
-  if (r) await writeRecord({ ...r, passwordAt: Date.now() });
-}
-
 function base(email: string, userId: string, r: QuickRecord | undefined): QuickRecord {
   // A record for another account under the same email (deleted and made
   // again) is useless: start over.
-  return r && r.userId === userId ? { ...r, passwordAt: Date.now() } : { v: 1, email, userId, passwordAt: Date.now() };
+  return r && r.userId === userId ? { ...r } : { v: 1, email, userId };
 }
 
 // ---- PIN ---------------------------------------------------------------
@@ -155,7 +140,6 @@ export async function setupPin(email: string, userId: string, pin: string, keys:
 export async function unlockWithPin(email: string, pin: string): Promise<Unwrapped> {
   const r = await readRecord(email);
   if (!r?.pin) throw new QuickUnavailable('PIN unlock is not set up.');
-  if (stateOf(r).due) throw new QuickUnavailable('Enter your master password: it is asked every 14 days.');
   const p = r.pin;
   // Count the try before checking it, so closing the popup mid-check cannot
   // give unlimited tries.

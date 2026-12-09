@@ -10,7 +10,7 @@ import { keys } from '../../lib/crypto/session';
 import { vault } from '../../lib/vault/store.svelte';
 import { deviceName, ext } from './browser';
 import type { Message, SessionState } from './messages';
-import { forgetQuick, notePassword, QuickUnavailable, readRecord, stateOf, unlockWithPin, type QuickState, type Unwrapped } from './quick';
+import { forgetQuick, QuickUnavailable, readRecord, stateOf, unlockWithPin, type QuickState, type Unwrapped } from './quick';
 import { loadSettings, originPattern } from './settings';
 import { setServer, setToken } from './transport';
 
@@ -40,7 +40,7 @@ class ExtSession {
   /** Why the vault locked, when it was not the user. */
   notice = $state<string | null>(null);
   /** PIN unlock, for the locked screen. */
-  quick = $state<QuickState>({ pin: false, due: false });
+  quick = $state<QuickState>({ pin: false });
 
   #pending: Pending | null = null;
   #touchOnOpen = true;
@@ -191,7 +191,6 @@ class ExtSession {
     await unlockWithPassword(km, p.password, sk);
     if (p.secretKey || !stored) await storeWithDeviceKey(p.email, sk);
     await setMeta('email', p.email).catch(() => undefined);
-    await notePassword(p.email).catch(() => undefined);
     this.#pending = null;
     this.#auth = { token, email: p.email, userId: session.user.id!, km };
     await store.set({ auth: this.#auth });
@@ -223,7 +222,6 @@ class ExtSession {
       if (err instanceof WrongSecretKey) throw new WrongCredentials();
       throw err;
     }
-    await notePassword(auth.email).catch(() => undefined);
     await this.#saveKeys();
     this.notice = null;
     this.status = 'open';

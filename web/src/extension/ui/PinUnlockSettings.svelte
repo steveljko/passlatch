@@ -9,10 +9,10 @@
   import { keys } from '../../lib/crypto/session';
   import { ext } from '../lib/browser';
   import type { SessionState } from '../lib/messages';
-  import { MASTER_PASSWORD_EVERY_DAYS, MAX_PIN_TRIES, MIN_PIN_LENGTH, pinProblem, readRecord, removePin, setupPin, stateOf, type QuickState } from '../lib/quick';
+  import { MAX_PIN_TRIES, MIN_PIN_LENGTH, pinProblem, readRecord, removePin, setupPin, stateOf, type QuickState } from '../lib/quick';
 
   let auth = $state.raw<SessionState['auth'] | null>(null); // raw: km goes to the crypto worker
-  let q = $state<QuickState>({ pin: false, due: false });
+  let q = $state<QuickState>({ pin: false });
   let editing = $state(false);
   let password = $state('');
   let pin = $state('');
@@ -94,7 +94,7 @@
     <p class="muted">Sign in from the toolbar first; then you can unlock with a PIN instead of your master password.</p>
   {:else}
     <p class="muted">
-      Unlock the locked extension with a PIN instead of your master password. The master password is still needed to sign in after the browser restarts or the server session ends, and every {MASTER_PASSWORD_EVERY_DAYS} days. The keys are wrapped on this browser only and never sent anywhere.
+      Unlock the locked extension with a PIN instead of your master password. The master password is still needed to sign in after the browser restarts, or when the server ends the session. The keys are wrapped on this browser only and never sent anywhere.
     </p>
 
     <div class="opt">

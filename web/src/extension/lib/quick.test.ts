@@ -25,7 +25,7 @@ describe('PIN unlock', () => {
     const e = email();
     const k = keysOf();
     await q.setupPin(e, 'u1', '482913', k);
-    expect(q.stateOf(await q.readRecord(e))).toEqual({ pin: true, due: false });
+    expect(q.stateOf(await q.readRecord(e))).toEqual({ pin: true });
     expect((local.quickUnlock as Record<string, true>)[e]).toBe(true);
     const got = await q.unlockWithPin(e, '482913');
     expect(got.vaultKey).toEqual(k.vaultKey);
@@ -51,23 +51,6 @@ describe('PIN unlock', () => {
     expect(q.pinProblem('234567')).toMatch(/easy/);
     expect(q.pinProblem('654321')).toMatch(/easy/);
     expect(q.pinProblem('482913')).toBeNull();
-  });
-});
-
-describe('master password every 14 days', () => {
-  it('pauses quick unlock until the password is entered again', async () => {
-    const e = email();
-    await q.setupPin(e, 'u1', '482913', keysOf());
-    const r = (await q.readRecord(e))!;
-    expect(q.stateOf(r, r.passwordAt + 13 * 86_400_000).due).toBe(false);
-    expect(q.stateOf(r, r.passwordAt + 15 * 86_400_000).due).toBe(true);
-
-    vi.useFakeTimers({ now: r.passwordAt + 15 * 86_400_000, toFake: ['Date'] });
-    await expect(q.unlockWithPin(e, '482913')).rejects.toThrow(/14 days/);
-    await q.notePassword(e);
-    expect(q.stateOf(await q.readRecord(e)).due).toBe(false);
-    await expect(q.unlockWithPin(e, '482913')).resolves.toBeTruthy();
-    vi.useRealTimers();
   });
 });
 
