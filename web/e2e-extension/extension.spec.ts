@@ -28,6 +28,12 @@ const LOGIN_HTML = `<!doctype html><title>Login</title>
 <script>window.seen = 0; document.addEventListener('input', () => window.seen++);</script>`;
 const STEP_HTML = `<!doctype html><title>Step 1</title>
 <input name="q" type="text" placeholder="Search"><form><input type="email" name="identifier"><button>Next</button></form>`;
+// For the save offer: a sign-up form, and the page it leads to.
+const SIGNUP_HTML = `<!doctype html><title>Sign up</title>
+<form method="post" action="/welcome"><input type="email" name="email" autocomplete="username">
+<input type="password" name="pw" autocomplete="new-password"><button>Create account</button></form>`;
+const WELCOME_HTML = `<!doctype html><title>Welcome</title><h1>Welcome</h1>`;
+const PAGES: Record<string, string> = { login: LOGIN_HTML, step1: STEP_HTML, signup: SIGNUP_HTML, welcome: WELCOME_HTML };
 const ITEM = { name: 'Extension Test Site', user: 'ext-user', password: 'Ext-p4ssword-7c1e', url: 'https://site.example', totp: 'JBSWY3DPEHPK3PXP' };
 
 test.describe.configure({ mode: 'serial' });
@@ -88,9 +94,10 @@ test.beforeAll(async () => {
   ({ id: extId } = (await cdp.send('Extensions.loadUnpacked' as never, { path: join(out, 'chrome') } as never)) as { id: string });
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   ctx = browser.contexts()[0]!;
-  await ctx.route(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/(login|step1)$/, (r) => {
-    if (!new URL(r.request().url()).port.endsWith(String(SITE_PORT))) return r.fallback();
-    return r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/step1') ? STEP_HTML : LOGIN_HTML });
+  await ctx.route(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/(login|step1|signup|welcome)(\?.*)?$/, (r) => {
+    const u = new URL(r.request().url());
+    if (u.port !== String(SITE_PORT)) return r.fallback();
+    return r.fulfill({ contentType: 'text/html', body: PAGES[u.pathname.slice(1)]! });
   });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${port}` });
 });
@@ -267,6 +274,100 @@ test('fill fills the login form of the matching site, and only that', async () =
   await expect(popup.getByRole('button', { name: 'Fill', exact: true })).toHaveCount(0);
   expect(await field(other.site, 'password')).toBe('');
   await other.site.close();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+});
+
+test('the button in a login field lists this site\'s logins and fills one', async () => {
+  const opts = await extPage('options.html');
+  await opts.locator('#inline-menu').check();
+  await opts.locator('#save-logins').check();
+  await expect
+    .poll(() => opts.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id)))
+    .toEqual(['passlatch-inline']);
+  await opts.close();
+
+  const site = await ctx.newPage();
+  await site.goto(LOGIN.url);
+  await site.locator('[name=username]').click();
+  await site.getByRole('button', { name: 'Open passlatch' }).click();
+  const menu = site.frameLocator('iframe[title="passlatch"]');
+  await expect(menu.getByRole('button', { name: `Fill ${LOGIN.name}` })).toBeVisible({ timeout: 30_000 });
+  await expect(menu.getByRole('button', { name: `Fill ${ITEM.name}` })).toHaveCount(0); // another site's
+  await site.waitForTimeout(700); // a click right as the menu appears is not trusted
+  await menu.getByRole('button', { name: `Fill ${LOGIN.name}` }).click();
+  await expect(site.locator('iframe[title="passlatch"]')).toHaveCount(0);
+  expect(await field(site, 'username')).toBe(LOGIN.user);
+  expect(await field(site, 'password')).toBe(LOGIN.password);
+  expect(await field(site, 'trap')).toBe('');
+  expect(await field(site, 'q')).toBe('');
+
+  // The page makes the menu see-through to trick a click: it closes instead.
+  await site.reload();
+  await site.locator('[name=password]').click();
+  await site.getByRole('button', { name: 'Open passlatch' }).click();
+  await expect(menu.getByRole('button', { name: `Fill ${LOGIN.name}` })).toBeVisible({ timeout: 30_000 });
+  await site.evaluate(() => document.querySelectorAll<HTMLElement>('div[popover]').forEach((d) => (d.style.opacity = '0')));
+  await expect(site.locator('iframe[title="passlatch"]')).toHaveCount(0);
+  expect(await field(site, 'password')).toBe('');
+
+  // No button in a search box.
+  await site.locator('[name=q]').click();
+  await expect(site.getByRole('button', { name: 'Open passlatch' })).toHaveCount(0);
+
+  // Locked: the menu unlocks in place, without a way to sign out from the page.
+  await popup.getByRole('button', { name: 'Lock' }).click();
+  await site.reload();
+  await site.locator('[name=username]').click();
+  await site.getByRole('button', { name: 'Open passlatch' }).click();
+  await expect(menu.getByRole('heading', { name: 'Locked' })).toBeVisible({ timeout: 30_000 });
+  await expect(menu.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  await menu.locator('#pw').fill(OWNER.password);
+  await menu.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(menu.getByRole('button', { name: `Fill ${LOGIN.name}` })).toBeVisible({ timeout: 30_000 });
+  await site.close();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+});
+
+test('signing in on a site offers to save the login, then to update it', async () => {
+  const NEW = { user: 'new-user@example.test', password: 'Saved-p4ss-31a9', changed: 'Changed-p4ss-77c2' };
+  const site = await ctx.newPage();
+  const bar = site.frameLocator('iframe[title="passlatch: save this login?"]');
+  const signUp = async (password: string) => {
+    await site.goto(`${SITE}/signup`);
+    await site.locator('[name=email]').fill(NEW.user);
+    await site.locator('[name=pw]').fill(password);
+    await site.getByRole('button', { name: 'Create account' }).click();
+    await expect(site.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  };
+
+  await signUp(NEW.password);
+  await expect(bar.getByText('Save this login for 127.0.0.1?')).toBeVisible({ timeout: 30_000 });
+  await expect(bar.locator('#sv-user')).toHaveValue(NEW.user);
+  await expect(bar.getByText(NEW.password)).toHaveCount(0); // hidden until asked
+  await site.waitForTimeout(700);
+  await bar.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(bar.getByText('Saved to your vault.')).toBeVisible();
+  await expect(site.locator('iframe[title^="passlatch: save"]')).toHaveCount(0, { timeout: 10_000 });
+
+  await signUp(NEW.changed);
+  await expect(bar.getByText('Update the password for 127.0.0.1?')).toBeVisible({ timeout: 30_000 });
+  await site.waitForTimeout(700);
+  await bar.getByRole('button', { name: 'Update' }).click();
+  await expect(bar.getByText('Password updated.')).toBeVisible();
+  await expect(site.locator('iframe[title^="passlatch: save"]')).toHaveCount(0, { timeout: 10_000 });
+
+  // The same login again: nothing to ask, and nothing left waiting.
+  await signUp(NEW.changed);
+  await site.waitForTimeout(5000);
+  await expect(site.locator('iframe[title^="passlatch: save"]')).toHaveCount(0);
+  expect(await popup.evaluate(async () => (await chrome.storage.session.get('captures')).captures ?? {})).toEqual({});
+  await site.close();
+
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  await popup.getByLabel('Search your vault').fill(NEW.user);
+  await popup.getByText('127.0.0.1').first().click();
+  await popup.getByRole('button', { name: 'Show password' }).click();
+  await expect(popup.getByText(NEW.changed)).toBeVisible();
   await popup.goto(`chrome-extension://${extId}/popup.html`);
 });
 
