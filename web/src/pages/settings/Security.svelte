@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError, call, type Schemas } from '../../lib/api/client';
   import { WrongCredentials } from '../../lib/app/account';
-  import { app, PasskeyCannotUnlock } from '../../lib/app/app.svelte';
+  import { app } from '../../lib/app/app.svelte';
   import { copyText } from '../../lib/app/clipboard';
   import { webauthnAvailable } from '../../lib/app/webauthn';
   import { emergencyKitPdf } from '../../lib/crypto/kit';
@@ -22,7 +22,6 @@
   let adding = $state(false);
   let name = $state('');
   let removing = $state<Schemas['Passkey'] | null>(null);
-  let allowing = $state<Schemas['Passkey'] | null>(null);
   let pw = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -117,13 +116,22 @@
     busy = true;
     error = null;
     try {
-      const r = await app.addPasskey(name.trim() || 'Passkey');
+      await app.addPasskey(name.trim() || 'Passkey', pw);
       adding = false;
-      name = '';
-      toast.show(r.prf ? 'Passkey added · it can also unlock this vault' : 'Passkey added');
+      name = pw = '';
+      toast.show('Passkey added');
       await load();
     } catch (err) {
-      error = err instanceof ApiError && err.code === 'webauthn_unavailable' ? 'Passkeys need the server’s public URL to be set.' : err instanceof DOMException ? 'The passkey prompt was closed or is not supported here.' : err instanceof Error ? err.message : 'Could not add the passkey.';
+      error =
+        err instanceof WrongCredentials
+          ? 'That master password is wrong.'
+          : err instanceof ApiError && err.code === 'webauthn_unavailable'
+            ? 'Passkeys need the server’s public URL to be set.'
+            : err instanceof DOMException
+              ? 'The passkey prompt was closed.'
+              : err instanceof Error
+                ? err.message
+                : 'Could not add the passkey.';
     } finally {
       busy = false;
     }
@@ -147,43 +155,6 @@
     }
   }
 
-  async function allow(e: SubmitEvent) {
-    e.preventDefault();
-    if (!allowing) return;
-    busy = true;
-    error = null;
-    try {
-      await app.allowPasskeySignIn(allowing.id!, allowing.credentialId!, pw);
-      allowing = null;
-      pw = '';
-      toast.show('This passkey can now sign you in');
-      await load();
-    } catch (err) {
-      error =
-        err instanceof WrongCredentials
-          ? 'That master password is wrong.'
-          : err instanceof PasskeyCannotUnlock
-            ? 'This passkey can’t produce the key that unlocks the vault (it needs PRF support, as in iCloud Keychain, Google Password Manager or a recent security key).'
-            : err instanceof DOMException
-              ? 'The passkey prompt was closed. Try again, and use this passkey.'
-              : err instanceof Error
-                ? err.message
-                : 'Could not change it.';
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function stopSignIn(c: Schemas['Passkey']) {
-    try {
-      await app.stopPasskeySignIn(c.id!);
-      toast.show('Passkey sign-in turned off');
-      await load();
-    } catch (err) {
-      toast.show(err instanceof Error ? err.message : 'Could not change it.');
-    }
-  }
-
   function kit() {
     download('passlatch-emergency-kit.pdf', emergencyKitPdf({ email: app.user!.email!, serverUrl: app.info?.publicUrl || location.origin, secretKey: app.formattedSecretKey() }), 'application/pdf');
   }
@@ -191,19 +162,14 @@
 
 <Card title="Passkeys and security keys">
   {#each creds as c (c.id)}
-    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}${c.signIn ? ' · sign-in' : c.prfUnlock ? ' · unlock' : ''}`}>
-      {#if c.signIn}
-        <button class="btn btn-secondary" onclick={() => stopSignIn(c)}>Stop sign-in</button>
-      {:else}
-        <button class="btn btn-secondary" onclick={() => ((allowing = c), (pw = ''), (error = null))}>Use to sign in</button>
-      {/if}
+    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}`}>
       <button class="icon-btn" aria-label={`Remove ${c.name}`} onclick={() => ((removing = c), (pw = ''), (error = null))}><Icon name="trash" size={16} /></button>
     </Row>
   {:else}
     <Row title="No passkeys yet" />
   {/each}
   <Row title="Add a passkey" description={webauthnAvailable() ? undefined : 'Not supported in this browser.'}>
-    <button class="btn btn-secondary" disabled={!webauthnAvailable() || !app.info?.features?.webauthn} onclick={() => ((adding = true), (error = null))}><Icon name="fingerprint" size={15} /> Add</button>
+    <button class="btn btn-secondary" disabled={!webauthnAvailable() || !app.info?.features?.webauthn} onclick={() => ((adding = true), (pw = ''), (error = null))}><Icon name="fingerprint" size={15} /> Add</button>
   </Row>
   {#if totpOn}
     <Row title="Authenticator app">
@@ -242,11 +208,13 @@
     <label class="label" for="pkname">Name</label>
     <!-- svelte-ignore a11y_autofocus -->
     <input id="pkname" class="input" bind:value={name} placeholder="e.g. MacBook Touch ID" maxlength="64" autofocus />
+    <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
+    <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => (adding = false)}>Cancel</button>
-    <button class="btn btn-primary" type="submit" form="addpk" disabled={busy}>{busy ? 'Waiting for passkey…' : 'Continue'}</button>
+    <button class="btn btn-primary" type="submit" form="addpk" disabled={busy || !pw}>{busy ? 'Waiting for passkey…' : 'Continue'}</button>
   {/snippet}
 </Modal>
 
@@ -296,18 +264,6 @@
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => (totpRemoving = false)}>Cancel</button>
     <button class="btn btn-danger" type="submit" form="rmtotp" disabled={busy || !pw}>Remove</button>
-  {/snippet}
-</Modal>
-
-<Modal open={!!allowing} title="Sign in with this passkey?" onclose={() => (allowing = null)}>
-  <form id="allowpk" class="f" onsubmit={allow}>
-    <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
-    <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" />
-    {#if error}<p class="error-text" role="alert">{error}</p>{/if}
-  </form>
-  {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => (allowing = null)}>Cancel</button>
-    <button class="btn btn-primary" type="submit" form="allowpk" disabled={busy || !pw}>{busy ? 'Waiting for passkey…' : 'Allow'}</button>
   {/snippet}
 </Modal>
 

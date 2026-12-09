@@ -80,9 +80,12 @@
     await run(() => app.completeMfa());
   }
 
+  let viaPasskey = false;
   async function withPasskey() {
     error = null;
+    viaPasskey = true;
     await run(() => app.signInWithPasskey());
+    viaPasskey = false;
   }
 
   async function run(fn: () => Promise<void>) {
@@ -93,8 +96,8 @@
     } catch (err) {
       if (err instanceof PasskeyCannotUnlock) error = err.message;
       else if (err instanceof ApiError && err.code === 'passkey_not_for_sign_in')
-        error = 'This passkey is only a second step. Sign in with your master password, then allow it under Settings → Security.';
-      else if (err instanceof ApiError && err.code === 'login_failed' && step !== 'password') error = 'That passkey isn’t registered on this server.';
+        error = 'This passkey can’t sign in. Use your master password, then add it again under Settings → Security.';
+      else if (err instanceof ApiError && err.code === 'login_failed' && viaPasskey) error = 'That passkey isn’t registered on this server.';
       else if (err instanceof WrongCredentials) error = 'That email and master password don’t match. Check both and try again.';
       else if (err instanceof NeedSecretKey) {
         afterMfa = true;

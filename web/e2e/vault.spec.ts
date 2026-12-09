@@ -415,24 +415,29 @@ test('a passkey alone signs in and unlocks the vault', async () => {
 
   await openSecurity(page);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('Touch ID');
-  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('Passkey added · it can also unlock this vault').first()).toBeVisible({ timeout: 30_000 });
-
-  // Allowing sign-in needs the master password and the passkey.
-  await page.getByRole('button', { name: 'Use to sign in' }).click();
-  await axe(page, 'allow passkey sign-in');
+  await page.getByRole('dialog').getByRole('textbox').first().fill('Touch ID');
+  await axe(page, 'add a passkey');
   await page.getByRole('dialog').getByLabel('Master password').fill('not the password');
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('wrong', { timeout: 30_000 });
   await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click();
-  await expect(page.getByText('This passkey can now sign you in').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/ · sign-in$/)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Passkey added').first()).toBeVisible({ timeout: 30_000 });
   await page.getByText('Back to vault').click();
 
-  // As on a new device: sign out and forget everything this browser kept,
-  // Secret Key included. The passkey alone gets back in.
+  // Either one is enough: the master password does not ask for the passkey.
+  const passkeyCalls: string[] = [];
+  const watch = (r: { url(): string }) => r.url().includes('/webauthn/login/') && passkeyCalls.push(r.url());
+  page.on('request', watch);
+  await signOut(page, OWNER.email);
+  await page.locator('#password').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  page.off('request', watch);
+  expect(passkeyCalls).toEqual([]);
+
+  // Or the passkey alone, as on a new device: sign out and forget everything
+  // this browser kept, Secret Key included.
   await signOut(page, OWNER.email);
   await page.evaluate(async () => {
     for (const { name } of await indexedDB.databases()) if (name) indexedDB.deleteDatabase(name);
@@ -452,37 +457,19 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await page.locator('input[type=password]').press('Enter');
   await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
 
-  // Either one is enough: the master password no longer asks for the passkey.
-  const mfaCalls: string[] = [];
-  const watch = (r: { url(): string }) => r.url().includes('/webauthn/login/') && mfaCalls.push(r.url());
-  page.on('request', watch);
-  await signOut(page, OWNER.email);
-  await page.locator('#password').fill(OWNER.password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
-  page.off('request', watch);
-  expect(mfaCalls).toEqual([]);
-
-  // Stopping sign-in: the passkey is turned away, with a reason.
-  await openSecurity(page);
-  await page.getByRole('button', { name: 'Stop sign-in' }).click();
-  await expect(page.getByText('Passkey sign-in turned off').first()).toBeVisible();
-  await page.getByText('Back to vault').click();
-  await signOut(page, OWNER.email);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-  await expect(page.getByRole('alert')).toContainText('only a second step', { timeout: 30_000 });
-
-  // A passkey on its own as a second factor still asks for it after the
-  // password; finish signing in that way and remove the passkey.
-  await page.locator('#password').fill(OWNER.password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  // Removed, the passkey is turned away.
   await openSecurity(page);
   await page.getByRole('button', { name: /^Remove Touch ID/ }).click();
   await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('Passkey removed').first()).toBeVisible();
   await page.getByText('Back to vault').click();
+  await signOut(page, OWNER.email);
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByRole('alert')).toContainText('isn’t registered', { timeout: 30_000 });
+  await page.locator('#password').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   await cdp.detach();
 });

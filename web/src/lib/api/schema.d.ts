@@ -374,10 +374,10 @@ export interface paths {
         put?: never;
         /**
          * OPAQUE login, final message
-         * @description On success sets the session cookie. If the account has passkeys the
-         *     session is MFA-pending: `mfaRequired` is true, `keys` is omitted and
-         *     only the WebAuthn login routes, `GET /session` and logout work until
-         *     the second factor completes. Sent from an already signed-in session
+         * @description On success sets the session cookie. If the account has an
+         *     authenticator app the session is MFA-pending: `mfaRequired` is true,
+         *     `keys` is omitted and only the second-factor routes, `GET /session`
+         *     and logout work until it completes. Passkeys are not a second factor. Sent from an already signed-in session
          *     of the same user, it refreshes that session's authentication time
          *     instead (used before sensitive operations).
          */
@@ -482,8 +482,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a passkey alone
-         * @description Only a passkey allowed for sign-in (`signIn` in the passkey list)
-         *     works here, and only with user verification. The session is full:
+         * @description Works only with user verification. The session is full:
          *     no second factor, since the passkey with verification is both. The
          *     response carries the vault key and the Secret Key, each wrapped by
          *     the client with a key from the passkey's PRF output; the server
@@ -529,7 +528,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["Error"];
-                /** @description `login_failed`, or `passkey_not_for_sign_in` for a passkey that is only a second factor */
+                /** @description `login_failed`, or `passkey_not_for_sign_in` for a passkey without a wrapped Secret Key */
                 401: {
                     headers: {
                         [name: string]: unknown;
@@ -1054,7 +1053,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Options for registering a passkey */
+        /**
+         * Options for registering a passkey
+         * @description Requires a fresh login. A passkey signs in on its own, so adding one is guarded like a password change.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1095,7 +1097,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register a passkey */
+        /**
+         * Register a passkey
+         * @description Requires a fresh login. Only passkeys with PRF are accepted.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1116,8 +1121,10 @@ export interface paths {
                         credential: {
                             [key: string]: unknown;
                         };
-                        /** @description Optional. The vault key wrapped by the client with this passkey's PRF output, for passkey unlock. */
-                        prfWrappedKey?: components["schemas"]["Bytes"];
+                        /** @description The vault key wrapped by the client with a key from this passkey's PRF output. */
+                        prfWrappedKey: components["schemas"]["Bytes"];
+                        /** @description The Secret Key, wrapped the same way, for signing in with the passkey alone. */
+                        prfWrappedSecretKey: components["schemas"]["Bytes"];
                     };
                 };
             };
@@ -1151,7 +1158,7 @@ export interface paths {
         put?: never;
         /**
          * Options for a passkey assertion
-         * @description Second factor for an MFA-pending session, or passkey unlock of a signed-in session.
+         * @description Passkey unlock of a signed-in session (an MFA-pending session may also complete with a passkey).
          */
         post: {
             parameters: {
@@ -1307,80 +1314,6 @@ export interface paths {
             requestBody?: never;
             responses: {
                 /** @description Removed */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                404: components["responses"]["Error"];
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/webauthn/credentials/{id}/sign-in": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Allow a passkey to sign in on its own
-         * @description Requires a fresh login. Send the vault key and the Secret Key, each
-         *     wrapped by the client with a key from this passkey's PRF output.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["Id"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": {
-                        prfWrappedKey: components["schemas"]["Bytes"];
-                        prfWrappedSecretKey: components["schemas"]["Bytes"];
-                    };
-                };
-            };
-            responses: {
-                /** @description Allowed */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                400: components["responses"]["Error"];
-                401: components["responses"]["Error"];
-                404: components["responses"]["Error"];
-            };
-        };
-        post?: never;
-        /**
-         * Stop a passkey from signing in on its own
-         * @description It stays a second factor and keeps vault unlock.
-         */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: components["parameters"]["Id"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Turned off */
                 204: {
                     headers: {
                         [name: string]: unknown;

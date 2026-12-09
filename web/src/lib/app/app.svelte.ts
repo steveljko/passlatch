@@ -32,7 +32,7 @@ const AD_PRF_SECRET = 'passlatch/v1/prf-secret-key/';
 /** The passkey cannot produce the PRF secret that unlocks the vault. */
 export class PasskeyCannotUnlock extends Error {
   constructor() {
-    super('This passkey can’t unlock your vault in this browser. Sign in with your master password instead.');
+    super('This passkey can’t unlock the vault. Use iCloud Keychain, Google Password Manager or a security key.');
   }
 }
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('passlatch') : null;
@@ -406,26 +406,29 @@ class App {
     return formatSecretKey(keys.secretKey());
   }
 
-  async addPasskey(name: string): Promise<{ prf: boolean }> {
+  /**
+   * Add a passkey that signs in and unlocks on its own. It needs the master
+   * password first, and PRF: without it the passkey could not open the
+   * vault, so it is not registered.
+   */
+  async addPasskey(name: string, password: string): Promise<void> {
+    await this.reauth(password);
     const o = await call(api.POST('/webauthn/register/options', { body: {} }));
     const cred = (await navigator.credentials.create({ publicKey: creationOptions(o.options as Record<string, unknown>) })) as PublicKeyCredential | null;
     if (!cred) throw new Error('No passkey was created.');
     const rawId = toBase64url(new Uint8Array(cred.rawId));
     let prf = prfOutput(cred);
     if (!prf && prfEnabled(cred)) prf = (await localPrf([rawId]).catch(() => null))?.prf ?? null;
-    let prfWrappedKey: string | undefined;
-    if (prf) {
-      const k = prfDerive(prf, 'vault-key');
-      prfWrappedKey = toBase64(sealPacked(k, keys.vaultKey(), AD_PRF_VAULT + rawId));
-      wipe(k);
-    }
-    await call(api.POST('/webauthn/register/finish', { body: { ceremonyId: o.ceremonyId, name, credential: credentialJSON(cred), ...(prfWrappedKey ? { prfWrappedKey } : {}) } }));
-    if (prf && prfWrappedKey) {
-      await storeWithPrf(this.user!.email!, keys.secretKey(), prf, rawId);
-      await this.#cachePrf(rawId, prfWrappedKey);
-      wipe(prf);
-    }
-    return { prf: !!prfWrappedKey };
+    if (!prf) throw new PasskeyCannotUnlock();
+    const kv = prfDerive(prf, 'vault-key');
+    const ks = prfDerive(prf, 'server-secret-key');
+    const prfWrappedKey = toBase64(sealPacked(kv, keys.vaultKey(), AD_PRF_VAULT + rawId));
+    const prfWrappedSecretKey = toBase64(sealPacked(ks, keys.secretKey(), AD_PRF_SECRET + rawId));
+    wipe(kv);
+    wipe(ks);
+    wipe(prf);
+    await call(api.POST('/webauthn/register/finish', { body: { ceremonyId: o.ceremonyId, name, credential: credentialJSON(cred), prfWrappedKey, prfWrappedSecretKey } }));
+    await this.#cachePrf(rawId, prfWrappedKey);
   }
 
   /** Authenticator app setup: a fresh login, then a new secret to scan. */
@@ -441,30 +444,6 @@ class App {
   async disableTotp(password: string): Promise<void> {
     await this.reauth(password);
     await call(api.DELETE('/account/totp'));
-  }
-
-  /**
-   * Let a passkey sign in on its own: confirm the master password, ask the
-   * passkey for its PRF output, and give the server the vault key and the
-   * Secret Key wrapped with keys from it.
-   */
-  async allowPasskeySignIn(id: string, credentialId: string, password: string): Promise<void> {
-    await this.reauth(password);
-    const got = await localPrf([credentialId]);
-    if (!got) throw new PasskeyCannotUnlock();
-    const kv = prfDerive(got.prf, 'vault-key');
-    const ks = prfDerive(got.prf, 'server-secret-key');
-    const prfWrappedKey = toBase64(sealPacked(kv, keys.vaultKey(), AD_PRF_VAULT + got.rawId));
-    const prfWrappedSecretKey = toBase64(sealPacked(ks, keys.secretKey(), AD_PRF_SECRET + got.rawId));
-    wipe(kv);
-    wipe(ks);
-    wipe(got.prf);
-    await call(api.PUT('/webauthn/credentials/{id}/sign-in', { params: { path: { id } }, body: { prfWrappedKey, prfWrappedSecretKey } }));
-    await this.#cachePrf(got.rawId, prfWrappedKey);
-  }
-
-  async stopPasskeySignIn(id: string): Promise<void> {
-    await call(api.DELETE('/webauthn/credentials/{id}/sign-in', { params: { path: { id } } }));
   }
 
   async removePasskey(id: string, password: string): Promise<void> {
