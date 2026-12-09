@@ -191,7 +191,7 @@
 
 <Card title="Passkeys and security keys">
   {#each creds as c (c.id)}
-    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}${c.signIn ? ' · signs you in without the master password' : c.prfUnlock ? ' · can unlock the vault' : ''}`}>
+    <Row title={c.name || 'Passkey'} description={`Added ${c.createdAt ? fmt.format(new Date(c.createdAt)) : ''}${c.lastUsedAt ? ` · last used ${fmt.format(new Date(c.lastUsedAt))}` : ''}${c.signIn ? ' · sign-in' : c.prfUnlock ? ' · unlock' : ''}`}>
       {#if c.signIn}
         <button class="btn btn-secondary" onclick={() => stopSignIn(c)}>Stop sign-in</button>
       {:else}
@@ -200,39 +200,39 @@
       <button class="icon-btn" aria-label={`Remove ${c.name}`} onclick={() => ((removing = c), (pw = ''), (error = null))}><Icon name="trash" size={16} /></button>
     </Row>
   {:else}
-    <Row title="No passkeys yet" description="A passkey or security key becomes a second step at sign-in. With PRF support it can also unlock the vault, or sign you in instead of the master password." />
+    <Row title="No passkeys yet" />
   {/each}
-  <Row title="Add a passkey" description={webauthnAvailable() ? 'Touch ID, Windows Hello, a phone or a security key.' : 'This browser does not support passkeys.'}>
+  <Row title="Add a passkey" description={webauthnAvailable() ? undefined : 'Not supported in this browser.'}>
     <button class="btn btn-secondary" disabled={!webauthnAvailable() || !app.info?.features?.webauthn} onclick={() => ((adding = true), (error = null))}><Icon name="fingerprint" size={15} /> Add</button>
   </Row>
   {#if totpOn}
-    <Row title="Authenticator app" description="On · a six-digit code is asked for when you sign in on a new session.">
+    <Row title="Authenticator app">
       <button class="btn btn-secondary" onclick={() => ((totpRemoving = true), (pw = ''), (error = null))}>Remove</button>
     </Row>
   {:else}
-    <Row title="Authenticator app" description={totpOffered ? 'Six-digit codes from an app like Aegis, Google Authenticator or 1Password, as a second step at sign-in.' : 'Turned off on this server. Use a passkey instead.'}>
+    <Row title="Authenticator app" description={totpOffered ? undefined : 'Off on this server.'}>
       <button class="btn btn-secondary" disabled={!totpOffered} onclick={openTotp}><Icon name="clock" size={15} /> Set up</button>
     </Row>
   {/if}
 </Card>
 
 <Card title="Locking">
-  <Row title="Lock after inactivity" description="Wipes keys and decrypted items from memory.">
+  <Row title="Lock after inactivity">
     <Segmented label="Lock after" bind:value={prefs.lockAfter} onchange={savePrefs} options={[{ value: 60, label: '1 min' }, { value: 300, label: '5 min' }, { value: 900, label: '15 min' }, { value: 3600, label: '1 hour' }]} />
   </Row>
-  <Row title="Lock when the device sleeps" description="Also locks when this tab stays hidden for a minute.">
+  <Row title="Lock when the device sleeps">
     <Switch label="Lock when the device sleeps" bind:checked={prefs.lockOnSleep} onchange={savePrefs} />
   </Row>
-  <Row title="Ask for the master password to reveal or copy" description="Checked on this device; asks again after two minutes.">
+  <Row title="Ask for the master password to reveal or copy">
     <Switch label="Ask for the master password to reveal or copy" bind:checked={prefs.askToReveal} onchange={savePrefs} />
   </Row>
 </Card>
 
 <Card title="Recovery">
-  <Row title="Emergency Kit" description="Your email, server address and Secret Key, as a PDF made on this device.">
+  <Row title="Emergency Kit">
     <button class="btn btn-secondary" onclick={kit}><Icon name="download" size={15} /> Download</button>
   </Row>
-  <Row title="Key derivation" description="Argon2id, then HKDF with your Secret Key.">
+  <Row title="Key derivation">
     <span class="muted mono kdf">{kdf ? `${Math.round(kdf.memory / 1024)} MiB · ${kdf.iterations} passes · ${kdf.parallelism} lane` : '—'}</span>
   </Row>
 </Card>
@@ -253,10 +253,9 @@
 <Modal open={totpStep !== 'closed'} title="Set up an authenticator app" onclose={() => (totpStep = 'closed')}>
   {#if totpStep === 'password'}
     <form id="totppw" class="f" onsubmit={totpPassword}>
-      <p class="muted">Confirm with your master password first.</p>
       <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" autofocus />
+      <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" autofocus />
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     </form>
   {:else if totpSetup}
@@ -265,7 +264,7 @@
         <li>Scan this code with your authenticator app.</li>
       </ol>
       <div class="qrwrap"><QrCode text={totpSetup.uri} label="QR code for your authenticator app" /></div>
-      <p class="muted small">Can’t scan it? Enter this setup key instead:</p>
+      <p class="muted small">Or enter this key:</p>
       <div class="secret">
         <span class="mono" aria-label="Setup key">{groupedSecret}</span>
         <button type="button" class="icon-btn sm" aria-label="Copy setup key" onclick={copySecret}><Icon name="copy" size={15} /></button>
@@ -290,9 +289,8 @@
 
 <Modal bind:open={totpRemoving} title="Remove the authenticator app?">
   <form id="rmtotp" class="f" onsubmit={totpRemove}>
-    <p class="muted">Sign-ins will no longer ask for a code{creds.some((c) => !c.signIn) ? ', only your passkey' : ''}. Confirm with your master password.</p>
     <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
-    <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" />
+    <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
@@ -303,12 +301,8 @@
 
 <Modal open={!!allowing} title="Sign in with this passkey?" onclose={() => (allowing = null)}>
   <form id="allowpk" class="f" onsubmit={allow}>
-    <p class="muted">
-      “{allowing?.name}” will sign you in and unlock the vault on its own, on any device, without your master password, Secret Key or a code. Touch ID or the device PIN is always required. Signing in with the master password will no longer ask for this passkey: either one is enough. Keep your master password and Emergency Kit for when you don’t have the passkey.
-    </p>
-    <p class="muted">Confirm with your master password, then use the passkey when asked.</p>
     <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
-    <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" />
+    <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
@@ -319,9 +313,8 @@
 
 <Modal open={!!removing} title="Remove passkey?" onclose={() => (removing = null)}>
   <form id="rmpk" class="f" onsubmit={remove}>
-    <p class="muted">Confirm with your master password to remove “{removing?.name}”.</p>
     <input type="email" class="visually-hidden" autocomplete="username" value={app.user?.email} tabindex="-1" aria-hidden="true" readonly />
-    <input class="input" type="password" bind:value={pw} aria-label="Master password" autocomplete="current-password" />
+    <input class="input" type="password" bind:value={pw} aria-label="Master password" placeholder="Master password" autocomplete="current-password" />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}

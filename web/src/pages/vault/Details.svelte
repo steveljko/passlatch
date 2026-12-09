@@ -181,7 +181,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="muted small">Only you. Sharing encrypts the item key for each person on this device.</p>
+        <p class="muted small">Only you</p>
       {/if}
     </section>
   {:else if app.multi && item.permission !== 'owner'}

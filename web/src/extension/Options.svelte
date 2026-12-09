@@ -89,7 +89,6 @@
         </div>
       </form>
       {#if status}<p class={status.ok ? 'ok' : 'error-text'} role="status">{status.text}</p>{/if}
-      <p class="muted">The extension only talks to this address. On a plain http:// address on your home network, anyone on that network who can watch traffic sees encrypted vault data and session tokens, never your password or Secret Key; use https:// if you can.</p>
     </section>
     <section>
       <h2>Security</h2>
@@ -101,7 +100,6 @@
       <select id="clip" class="input" value={s.clipboardSeconds} onchange={(e) => set('clipboardSeconds', Number(e.currentTarget.value))}>
         {#each CLIPBOARD_CHOICES as n (n)}<option value={n}>{clipLabel(n)}</option>{/each}
       </select>
-      <p class="muted">It also locks when your computer's screen locks. While unlocked, the vault keys are held in the browser's memory for this extension only, never written to disk.</p>
     </section>
     <PinUnlockSettings />
     <section>
@@ -115,11 +113,6 @@
         <span>Offer to save a login after you sign in on a site</span>
       </label>
       {#if inlineNote}<p class="error-text" role="alert">{inlineNote}</p>{/if}
-      <p class="muted">
-        These need the browser's permission to run a small script on every site. The script sees login fields and what you type into them when you
-        submit, and nothing else; your vault stays in the extension, out of the page's reach. Logins are only offered on the site they are saved for. Turning
-        both off stops the script; to take back the permission too, remove it in the browser's extension settings.
-      </p>
       {#if never.length}
         <p class="label">Never offered for</p>
         <ul class="never">

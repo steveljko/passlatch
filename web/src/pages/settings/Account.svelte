@@ -77,11 +77,11 @@
 </script>
 
 <Card>
-  <Row title="Name" description="Shown in the sidebar. Stored encrypted in your vault.">
+  <Row title="Name">
     <input class="input name" bind:value={name} onblur={saveName} onkeydown={(e) => e.key === 'Enter' && saveName()} aria-label="Name" />
   </Row>
-  <Row title="Email" description="Used to sign in."><span class="muted">{app.user?.email}</span></Row>
-  <Row title="Master password" description="Re-wraps your vault key. Items are not re-encrypted.">
+  <Row title="Email"><span class="muted">{app.user?.email}</span></Row>
+  <Row title="Master password">
     <button class="btn btn-secondary" onclick={() => ((pwOpen = true), (error = null))}>Change</button>
   </Row>
 </Card>
@@ -92,14 +92,14 @@
       {#if !s.current}<button class="btn btn-ghost" onclick={() => revoke(s.id!)}>Sign out</button>{/if}
     </Row>
   {/each}
-  <Row title="Sign out everywhere else" description="Ends every session except this one.">
+  <Row title="Sign out everywhere else">
     <button class="btn btn-secondary" onclick={revokeOthers} disabled={sessions.length < 2}>Sign out others</button>
   </Row>
 </Card>
 
 {#if app.multi}
   <Card title="Danger zone" danger>
-    <Row title="Delete account" description="Deletes your account and every item you own, for everyone it is shared with. This cannot be undone.">
+    <Row title="Delete account">
       <button class="btn btn-danger" onclick={() => ((delOpen = true), (error = null))}>Delete account</button>
     </Row>
   </Card>
@@ -115,7 +115,6 @@
     <StrengthBar password={next} showLabel />
     <label class="label" for="nw2">Confirm new master password</label>
     <input id="nw2" class="input" type="password" autocomplete="new-password" bind:value={next2} />
-    <p class="muted small">Your Secret Key stays the same, so your Emergency Kit is still valid. Other devices will need the new password.</p>
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
@@ -126,7 +125,7 @@
 
 <Modal bind:open={delOpen} title="Delete your account?">
   <form id="delf" class="f" onsubmit={del}>
-    <p class="muted">All items you own are deleted for everyone. Items shared with you stay with their owners.</p>
+    <p class="muted">This can’t be undone.</p>
     <label class="label" for="dpw">Master password</label>
     <input id="dpw" class="input" type="password" autocomplete="current-password" bind:value={delPw} />
     <label class="label" for="dc">Type <strong>delete</strong> to confirm</label>
@@ -147,8 +146,5 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-  .small {
-    font-size: 12px;
   }
 </style>

@@ -85,22 +85,18 @@
     <ul class="tips muted">
       {#if password && strength.tips.length}
         {#each strength.tips as t (t)}<li>{t}</li>{/each}
-      {:else}
-        <li>Use four or more random words, or 14+ mixed characters.</li>
-        <li>It must be one you can remember: it can’t be reset.</li>
       {/if}
     </ul>
     <label class="label" for="ca-pw2">Confirm master password</label>
     <input id="ca-pw2" class="input" type="password" autocomplete="new-password" bind:value={confirm} required />
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <button class="btn btn-primary btn-lg" type="submit" disabled={busy}>{busy ? 'Creating keys…' : 'Create account'}</button>
-    <p class="fine muted">Your keys are generated on this device. The server receives only encrypted data.</p>
   </form>
 {:else if account}
   <div class="card">
     <div class="eyebrow">Your Secret Key</div>
     <output class="sk mono">{account.formattedSecretKey}</output>
-    <p class="muted">You need the Secret Key and your master password to sign in on a new device. Save your Emergency Kit now: if you lose both, nobody can recover your vault.</p>
+    <p class="muted">Save your Emergency Kit. It can’t be recovered.</p>
     <button class="btn btn-secondary btn-lg" type="button" onclick={download}><Icon name="download" size={16} /> Download Emergency Kit (PDF)</button>
     <fieldset disabled={!downloaded}>
       <legend class="label">To confirm you saved it, type these characters of your Secret Key</legend>
@@ -132,10 +128,6 @@
     margin: 0;
     padding-left: 18px;
     font-size: 12px;
-  }
-  .fine {
-    font-size: 12px;
-    text-align: center;
   }
   .sk {
     display: block;

@@ -44,14 +44,13 @@
 
 <Card title="Import">
   <ImportZone />
-  <p class="muted note">You can also import a passlatch encrypted export (.json). Items shared with you are not exported.</p>
 </Card>
 
 <Card title="Export">
-  <Row title="Encrypted export" description="All items you own, as JSON encrypted with a password you choose (Argon2id + XChaCha20-Poly1305).">
+  <Row title="Encrypted export">
     <button class="btn btn-secondary" onclick={() => ((encOpen = true), (error = null))}><Icon name="download" size={15} /> Export</button>
   </Row>
-  <Row title="Unencrypted CSV" description="Every password in plain text. Anyone who gets the file can read it.">
+  <Row title="Unencrypted CSV">
     <button class="btn btn-ghost danger" onclick={() => (csvOpen = true)}><Icon name="alert" size={15} /> Export CSV</button>
   </Row>
 </Card>
@@ -63,7 +62,6 @@
     <StrengthBar password={pw} showLabel />
     <label class="label" for="ep2">Confirm</label>
     <input id="ep2" class="input" type="password" autocomplete="new-password" bind:value={pw2} />
-    <p class="muted note">This password is separate from your master password. You’ll need it to import the file.</p>
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   </form>
   {#snippet footer()}
@@ -73,7 +71,7 @@
 </Modal>
 
 <Modal bind:open={csvOpen} title="Export unencrypted?" eyebrow="Dangerous">
-  <p class="muted">The CSV file contains every password in plain text. Delete it as soon as you’ve used it, and don’t store it in synced folders or email.</p>
+  <p class="muted">Every password in plain text.</p>
   <label class="ack"><input type="checkbox" bind:checked={ack} /> I understand the file is not protected</label>
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => (csvOpen = false)}>Cancel</button>
@@ -82,10 +80,6 @@
 </Modal>
 
 <style>
-  .note {
-    font-size: 12px;
-    margin: 10px 0;
-  }
   .f {
     display: flex;
     flex-direction: column;

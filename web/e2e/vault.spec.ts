@@ -428,7 +428,7 @@ test('a passkey alone signs in and unlocks the vault', async () => {
   await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
   await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click();
   await expect(page.getByText('This passkey can now sign you in').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/signs you in without the master password/)).toBeVisible();
+  await expect(page.getByText(/ · sign-in$/)).toBeVisible();
   await page.getByText('Back to vault').click();
 
   // As on a new device: sign out and forget everything this browser kept,

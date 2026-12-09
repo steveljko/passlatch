@@ -63,7 +63,7 @@
 >
   <Icon name="upload" size={22} />
   <p><strong>{busy ? 'Importing…' : 'Drop a file to import'}</strong></p>
-  <p class="muted">CSV from your browser or another manager, or a KeePass .kdbx file. Parsed and encrypted on this device.</p>
+  <p class="muted">CSV, KeePass .kdbx or passlatch .json</p>
   <label class="btn btn-secondary">
     Choose file
     <input bind:this={input} class="visually-hidden" type="file" accept=".csv,.kdbx,.json,text/csv" onchange={(e) => take((e.currentTarget as HTMLInputElement).files?.[0])} />

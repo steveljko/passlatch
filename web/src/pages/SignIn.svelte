@@ -126,19 +126,19 @@
 </script>
 
 {#if step === 'forgot'}
-  <Splash title="Forgot your master password?" lede="passlatch can’t reset it. Your vault is encrypted with a key made from your master password and Secret Key, and nobody else, not the server and not an admin, ever has them.">
+  <Splash title="Forgot your master password?" lede="It can’t be reset.">
     <div class="card">
       <h3>What you can do</h3>
       <ul>
-        <li>Check your <strong>Emergency Kit</strong>: you may have written the master password on it.</li>
-        <li>If another device is still unlocked, open it, then change the master password in <em>Settings → Account</em>.</li>
-        <li>If neither works, the vault can’t be recovered. You can start over: ask your admin to delete the account (or remove the data on a single-user server) and sign up again.</li>
+        <li>Check your <strong>Emergency Kit</strong>.</li>
+        <li>Change it on a device that’s still unlocked.</li>
+        <li>Otherwise the vault can’t be recovered.</li>
       </ul>
       <button class="btn btn-secondary" onclick={() => (step = 'email')}><Icon name="arrowleft" size={15} /> Back to sign in</button>
     </div>
   </Splash>
 {:else}
-  <Splash wordmark title="Sign in" lede={step === 'mfa' ? (mfaWith === 'totp' ? 'Enter the code from your authenticator app.' : 'Confirm it’s you with your passkey or security key.') : 'Your vault is decrypted on this device. The server never sees your master password.'}>
+  <Splash wordmark title="Sign in" lede={step === 'mfa' ? (mfaWith === 'totp' ? 'Enter the code from your authenticator app.' : 'Confirm it’s you with your passkey or security key.') : undefined}>
     <form class="card" onsubmit={submit} novalidate>
       {#if step === 'email'}
         <label class="label" for="email">Email</label>
@@ -153,7 +153,6 @@
       {#if step === 'secret'}
         <label class="label" for="secret-key">Secret Key</label>
         <SecretKeyField bind:value={secret} onscan={(k) => k.email && !email && (email = k.email)} />
-        <p class="hint muted">It’s on your Emergency Kit. You need it once on each new device.</p>
       {/if}
 
       {#if step === 'password'}
@@ -223,9 +222,6 @@
     letter-spacing: 0.2em;
     text-align: center;
   }
-  .hint {
-    font-size: 12px;
-  }
   .or {
     display: flex;
     align-items: center;
@@ -262,8 +258,7 @@
     gap: 8px;
     color: var(--muted);
   }
-  ul strong,
-  ul em {
+  ul strong {
     color: var(--text);
   }
 </style>

@@ -11,7 +11,6 @@
   let peer = $state<Peer | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
-  const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   const contacts = $derived(Object.entries(vault.meta.contacts ?? {}).sort((a, b) => a[1].email.localeCompare(b[1].email)));
 
   async function check(e?: SubmitEvent) {
@@ -54,10 +53,6 @@
 
 <Card title="Verify someone">
   <form class="f" onsubmit={check}>
-    <p class="muted">
-      Before you share, the server gives your browser the other person’s public key. To be sure it is really theirs, compare the safety number with them once, in person or on a call. You both see the same
-      number.
-    </p>
     <div class="row">
       <input class="input" type="email" bind:value={email} placeholder="their@email" aria-label="Their email" required />
       <button class="btn btn-secondary" type="submit" disabled={busy || !email}>Show number</button>
@@ -69,14 +64,14 @@
 
 <Card title="Keys you know">
   {#each contacts as [id, c] (id)}
-    <Row title={c.email} description={`${c.verified ? 'Verified' : 'Not verified · remembered when you first shared'} · ${fmt.format(new Date(c.at))}`}>
+    <Row title={c.email} description={c.verified ? 'Verified' : 'Not verified'}>
       <div class="acts">
         <button class="btn btn-ghost" onclick={() => show(c.email)}>{c.verified ? 'Show number' : 'Verify'}</button>
         <button class="icon-btn" aria-label={`Forget the key of ${c.email}`} title="Forget this key" onclick={() => forget(c.email)}><Icon name="trash" size={16} /></button>
       </div>
     </Row>
   {:else}
-    <Row title="Nobody yet" description="A person’s key is remembered the first time you share with them, and checked every time after." />
+    <Row title="Nobody yet" />
   {/each}
 </Card>
 

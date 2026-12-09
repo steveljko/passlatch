@@ -73,13 +73,10 @@
       {#if step === 1}
         <label class="label" for="token">Setup token</label>
         <input id="token" class="input mono" bind:value={token} autocomplete="off" spellcheck="false" aria-invalid={!!error} aria-describedby={error ? 'setup-error' : undefined} />
-        <p class="muted small">
-          It was printed in the server log when it first started (look for <span class="mono">setup_token</span>) and saved to
-          <span class="mono">/data/setup-token</span>. Only someone with access to the server can claim it.
-        </p>
+        <p class="muted small">In the server log (<span class="mono">setup_token</span>) or <span class="mono">/data/setup-token</span></p>
       {:else if step === 2}
         <div class="choices" role="radiogroup" aria-label="Who is this server for">
-          {#each [{ v: 'single', t: 'Just me', d: 'One account. No sharing, no admin area, no sign-ups.', i: 'user' }, { v: 'multi', t: 'Family or team', d: 'You become the admin. Invite people, share items, manage accounts.', i: 'users' }] as c (c.v)}
+          {#each [{ v: 'single', t: 'Just me', d: 'One account', i: 'user' }, { v: 'multi', t: 'Family or team', d: 'Invite people and share', i: 'users' }] as c (c.v)}
             <button type="button" role="radio" aria-checked={mode === c.v} class="choice" class:on={mode === c.v} disabled={!!modeFixed && modeFixed !== c.v} onclick={() => (mode = c.v as 'single')}>
               <Icon name={c.i as 'user'} size={22} />
               <strong>{c.t}</strong>
@@ -87,18 +84,18 @@
             </button>
           {/each}
         </div>
-        <p class="muted small note"><Icon name="info" size={14} /> This can’t be changed later.{modeFixed ? ' It is set by PASSLATCH_MODE on this server.' : ''}</p>
+        <p class="muted small note"><Icon name="info" size={14} /> Can’t be changed later.</p>
       {:else if step === 3}
         <label class="label" for="url">Public address</label>
         <input id="url" class="input" bind:value={publicUrl} readonly={urlFixed} />
-        <p class="muted small">{urlFixed ? 'Set by PASSLATCH_PUBLIC_URL on the server.' : 'The address people use to reach passlatch. Passkeys are tied to it.'}</p>
+        {#if urlFixed}<p class="muted small">Set by PASSLATCH_PUBLIC_URL</p>{/if}
         {#if mode === 'multi'}
           <span class="label">Who can sign up</span>
           <div class="policies">
-            {#each [['invite', 'Invite only', 'You invite people by email (recommended).'], ['open', 'Anyone', 'Anyone who can reach the server can sign up.'], ['closed', 'Nobody', 'Only you, for now.']] as [v, t, d] (v)}
+            {#each [['invite', 'Invite only'], ['open', 'Anyone'], ['closed', 'Nobody']] as [v, t] (v)}
               <label class="policy">
                 <input type="radio" name="policy" value={v} bind:group={policy} />
-                <span><strong>{t}</strong> <span class="muted">{d}</span></span>
+                <span><strong>{t}</strong></span>
               </label>
             {/each}
           </div>

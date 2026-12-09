@@ -68,11 +68,6 @@
   }
 </script>
 
-<div class="note">
-  <Icon name="shield" size={18} />
-  <p>Admins manage accounts, never vaults. Nothing here can read, decrypt or recover anyone’s items: the server does not have the keys.</p>
-</div>
-
 <Card title="Users">
   {#each users as u (u.id)}
     <Row title={u.email ?? ''} description={`${u.role === 'admin' ? 'Admin' : 'Member'} · ${u.status === 'disabled' ? 'Disabled' : 'Active'}${factors(u)} · joined ${u.createdAt ? fmt.format(new Date(u.createdAt)) : ''}`}>
@@ -106,7 +101,7 @@
       <button class="btn btn-ghost" onclick={() => act(() => call(api.DELETE('/admin/invites/{id}', { params: { path: { id: i.id! } } })), 'Invite revoked')}>Revoke</button>
     </Row>
   {/each}
-  <Row title="Invite someone" description="Creates a one-time link for one email address.">
+  <Row title="Invite someone">
     <button class="btn btn-secondary" onclick={() => ((inviteOpen = true), (link = null), (inviteEmail = ''))}><Icon name="mail" size={15} /> Invite</button>
   </Row>
 </Card>
@@ -129,7 +124,7 @@
 
 <Modal bind:open={inviteOpen} title="Invite someone">
   {#if link}
-    <p class="muted">Send this link to {inviteEmail}. It works once and only for that address.</p>
+    <p class="muted">One-time link for {inviteEmail}.</p>
     <div class="link-box mono">{link}</div>
   {:else}
     <form id="invf" onsubmit={invite} class="f">
@@ -149,7 +144,7 @@
 </Modal>
 
 <Modal open={!!confirmDel} title="Delete this account?" onclose={() => (confirmDel = null)}>
-  <p class="muted">{confirmDel?.email} and every item they own will be deleted, for everyone those items are shared with.</p>
+  <p class="muted">This can’t be undone.</p>
   {#snippet footer()}
     <button class="btn btn-secondary" onclick={() => (confirmDel = null)}>Cancel</button>
     <button
@@ -164,19 +159,6 @@
 </Modal>
 
 <style>
-  .note {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-    padding: 14px 18px;
-    border-radius: 18px;
-    background: var(--tint);
-    font-size: 13px;
-  }
-  .note :global(svg) {
-    color: var(--accent);
-    margin-top: 1px;
-  }
   .rel {
     position: relative;
   }

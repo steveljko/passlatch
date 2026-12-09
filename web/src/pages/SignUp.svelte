@@ -27,9 +27,9 @@
   }
 </script>
 
-<Splash wordmark title={invite ? 'You’re invited' : 'Create your account'} lede="Your master password never leaves this device. Choose one you’ll remember: it can’t be reset.">
+<Splash wordmark title={invite ? 'You’re invited' : 'Create your account'}>
   {#if !invite && policy === 'invite'}
-    <p class="muted">This server is invite-only. Open the invite link you were sent.</p>
+    <p class="muted">Invite only.</p>
   {:else}
     <CreateAccount
       bind:email

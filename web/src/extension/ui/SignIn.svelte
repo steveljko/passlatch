@@ -67,14 +67,13 @@
   {:else}
     <div class="f">
       <h1 class="display">Passkey needed</h1>
-      <p class="muted">This account signs in with a passkey, which the extension cannot use: passkeys belong to your server's own page. Add an authenticator app in passlatch under Settings, Security, then sign in here with its code.</p>
+      <p class="muted">Passkeys don’t work here. Add an authenticator app in Settings → Security.</p>
       <button type="button" class="btn btn-secondary" onclick={back}>Back</button>
     </div>
   {/if}
 {:else if session.status === 'secret'}
   <form class="f" onsubmit={provide}>
     <h1 class="display">Secret Key</h1>
-    <p class="muted">This browser has not been used with {session.email} before. Enter the Secret Key from your Emergency Kit. It is kept on this browser, encrypted.</p>
     <label class="label" for="sk">Secret Key</label>
     <!-- svelte-ignore a11y_autofocus -->
     <input id="sk" class="input mono" autocomplete="off" spellcheck="false" placeholder="A3-XXXXXX-…" bind:value={secretKey} autofocus required />
@@ -95,7 +94,6 @@
     {#if needKey}
       <label class="label" for="sk">Secret Key</label>
       <input id="sk" class="input mono" autocomplete="off" spellcheck="false" placeholder="A3-XXXXXX-…" bind:value={secretKey} required />
-      <p class="muted small">First time on this browser: it is in your Emergency Kit.</p>
     {/if}
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <button class="btn btn-primary" disabled={busy || !email || !password}>{busy ? 'Signing in…' : 'Sign in'}</button>
@@ -117,9 +115,6 @@
     margin: 0;
     font-size: 13px;
     line-height: 1.45;
-  }
-  .small {
-    font-size: 12px;
   }
   .btn {
     margin-top: 8px;

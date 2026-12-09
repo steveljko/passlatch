@@ -235,7 +235,7 @@
             {#if vault.items.length === 0 && vault.ready}
               <div class="welcome">
                 <h2 class="display">Your vault is empty</h2>
-                <p class="muted">Add your first password, or bring them over from your browser or another password manager.</p>
+                <p class="muted">No items yet.</p>
                 <button class="btn btn-primary" onclick={newItem}><Icon name="plus" size={16} /> New password</button>
                 <ImportZone compact />
               </div>

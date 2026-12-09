@@ -9,7 +9,7 @@
   import { keys } from '../../lib/crypto/session';
   import { ext } from '../lib/browser';
   import type { SessionState } from '../lib/messages';
-  import { MAX_PIN_TRIES, MIN_PIN_LENGTH, pinProblem, readRecord, removePin, setupPin, stateOf, type QuickState } from '../lib/quick';
+  import { MIN_PIN_LENGTH, pinProblem, readRecord, removePin, setupPin, stateOf, type QuickState } from '../lib/quick';
 
   let auth = $state.raw<SessionState['auth'] | null>(null); // raw: km goes to the crypto worker
   let q = $state<QuickState>({ pin: false });
@@ -91,16 +91,13 @@
 <section>
   <h2>PIN unlock</h2>
   {#if !auth}
-    <p class="muted">Sign in from the toolbar first; then you can unlock with a PIN instead of your master password.</p>
+    <p class="muted">Sign in first.</p>
   {:else}
-    <p class="muted">
-      Unlock the locked extension with a PIN instead of your master password. The master password is still needed to sign in after the browser restarts, or when the server ends the session. The keys are wrapped on this browser only and never sent anywhere.
-    </p>
 
     <div class="opt">
       <div>
         <strong>PIN</strong>
-        <p class="muted">{q.pin ? 'On.' : `At least ${MIN_PIN_LENGTH} digits or letters. After ${MAX_PIN_TRIES} wrong tries it is turned off and the master password is needed.`}</p>
+        <p class="muted">{q.pin ? 'On' : 'Off'}</p>
       </div>
       {#if q.pin}
         <span class="btns">
@@ -129,9 +126,6 @@
     {/if}
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     {#if done}<p class="ok" role="status">{done}</p>{/if}
-    <p class="muted">
-      While a PIN is on, the extension keeps its server session alive while locked, until the browser closes or the server's maximum session time (12 hours by default). A PIN stops someone at your unlocked computer; it does not resist malware that copies the browser's files.
-    </p>
   {/if}
 </section>
 

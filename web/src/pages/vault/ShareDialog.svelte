@@ -67,7 +67,6 @@
       <label class="label" for="share-email">Email</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="share-email" class="input" type="email" bind:value={email} autofocus required />
-      <p class="muted small">The item key is encrypted for their public key on this device. The server only passes it on.</p>
     {:else}
       <div class="who">
         <strong>{peer.email}</strong>
@@ -96,9 +95,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-  .small {
-    font-size: 12px;
   }
   .who {
     display: flex;
