@@ -189,7 +189,7 @@ async function newDeviceSignIn(browser: Browser, email: string, password: string
   await page.locator('#secret-key').fill(ownerSecretKey);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.locator('#password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   return { ctx, w };
 }
 
@@ -300,7 +300,7 @@ test('a changed key blocks sharing until it is verified again', async ({ browser
   await friend.page.locator('#secret-key').fill(friendSecretKey);
   await friend.page.getByRole('button', { name: 'Continue' }).click();
   await friend.page.locator('#password').fill(FRIEND.password);
-  await friend.page.getByRole('button', { name: 'Sign in' }).click();
+  await friend.page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(friend.page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
   await friend.page.getByText(FRIEND.email).last().click();
   await friend.page.getByRole('menuitem', { name: /Settings/ }).click();
@@ -402,6 +402,78 @@ test('an authenticator app becomes a second sign-in step', async () => {
   await expect(page.getByText('Authenticator app removed').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Set up' })).toBeVisible();
   await page.getByText('Back to vault').click();
+});
+
+test('a passkey alone signs in and unlocks the vault', async () => {
+  const page = owner.page;
+  // A platform authenticator with Touch ID-style verification and PRF.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+  });
+
+  await openSecurity(page);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Touch ID');
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Passkey added · it can also unlock this vault').first()).toBeVisible({ timeout: 30_000 });
+
+  // Allowing sign-in needs the master password and the passkey.
+  await page.getByRole('button', { name: 'Use to sign in' }).click();
+  await axe(page, 'allow passkey sign-in');
+  await page.getByRole('dialog').getByLabel('Master password').fill('not the password');
+  await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('wrong', { timeout: 30_000 });
+  await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
+  await page.getByRole('dialog').getByRole('button', { name: 'Allow' }).click();
+  await expect(page.getByText('This passkey can now sign you in').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/signs you in without the master password/)).toBeVisible();
+  await page.getByText('Back to vault').click();
+
+  // As on a new device: sign out and forget everything this browser kept,
+  // Secret Key included. The passkey alone gets back in.
+  await signOut(page, OWNER.email);
+  await page.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) if (name) indexedDB.deleteDatabase(name);
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.reload();
+  await expect(page.locator('#email')).toBeVisible({ timeout: 20_000 });
+  await axe(page, 'sign in with a passkey');
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+
+  // Locking: the master password still unlocks this browser.
+  await page.getByText(OWNER.email).last().click();
+  await page.getByRole('menuitem', { name: /Lock/ }).click();
+  await page.locator('input[type=password]').fill(OWNER.password);
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+
+  // Stopping sign-in: the passkey is turned away, with a reason.
+  await openSecurity(page);
+  await page.getByRole('button', { name: 'Stop sign-in' }).click();
+  await expect(page.getByText('Passkey sign-in turned off').first()).toBeVisible();
+  await page.getByText('Back to vault').click();
+  await signOut(page, OWNER.email);
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByRole('alert')).toContainText('only a second step', { timeout: 30_000 });
+
+  // A passkey on its own as a second factor still asks for it after the
+  // password; finish signing in that way and remove the passkey.
+  await page.locator('#password').fill(OWNER.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(MARKER_NAME).first()).toBeVisible({ timeout: 60_000 });
+  await openSecurity(page);
+  await page.getByRole('button', { name: /^Remove Touch ID/ }).click();
+  await page.getByRole('dialog').getByLabel('Master password').fill(OWNER.password);
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('Passkey removed').first()).toBeVisible();
+  await page.getByText('Back to vault').click();
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+  await cdp.detach();
 });
 
 test('no CSP, Trusted Types or script errors anywhere', async () => {
