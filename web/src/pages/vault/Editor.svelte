@@ -26,6 +26,10 @@
         tags: view.tag ? [view.tag] : [],
         password: prefs.generateForNew ? generate(prefs.generator) : '',
       });
+  // Items saved elsewhere (the extension, imports) may have no folder or
+  // tags at all; the pickers bind to them, so give them their empty values.
+  initial.folderId ??= null;
+  initial.tags ??= [];
   let d = $state<ItemData>(initial);
   let base = $state(start?.version ?? 0);
   let show = $state(!start);
