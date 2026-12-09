@@ -374,6 +374,19 @@ test('signing in on a site offers to save the login, then to update it', async (
   await popup.goto(`chrome-extension://${extId}/popup.html`);
 });
 
+test('a login saved by the extension can be edited in the web vault', async () => {
+  await web.bringToFront();
+  await web.reload();
+  await web.locator('input[type=password]').fill(OWNER.password);
+  await web.locator('input[type=password]').press('Enter');
+  await web.getByText('new-user@example.test').first().click();
+  await web.getByRole('button', { name: 'Edit' }).click();
+  await web.locator('#ed-name').fill('Saved from a site');
+  await web.getByRole('button', { name: 'Save changes' }).click();
+  await expect(web.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await expect(web.getByRole('heading', { name: 'Saved from a site' })).toBeVisible();
+});
+
 test('lock wipes the keys; unlock needs only the password', async () => {
   await popup.getByRole('button', { name: 'Lock' }).click();
   await expect(popup.getByRole('heading', { name: 'Locked' })).toBeVisible();
