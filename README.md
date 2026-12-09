@@ -189,11 +189,13 @@ The vault locks after 15 minutes without using the extension (configurable,
 1 minute to 4 hours) and whenever the computer's screen locks. A copied
 password is cleared after 30 seconds, even when the popup has closed.
 
-**PIN unlock.** Under the extension's *Settings → PIN unlock* you can
-unlock with a PIN instead of the master password. It has at least 6
-characters and is turned off after 5 wrong tries. It only unlocks: signing
-in again after the browser restarts or the server session ends (12 hours by
-default) still takes the master password, and it is asked every 14 days.
+**PIN unlock.** Right after you sign in (or unlock with the master
+password and have no PIN), the extension offers to set a PIN; you can also
+set or change it under *Settings → PIN unlock*. From then on the PIN
+unlocks it, and the master password is needed again only after the browser
+closes, after 5 wrong PINs, or when the server ends the session: extension
+sessions last up to 30 days (`PASSLATCH_EXTENSION_SESSION_MAX_LIFETIME`),
+while web sessions keep their 12 hours. The PIN has at least 6 characters.
 While a PIN is on, the extension keeps its server session alive while
 locked. Signing out turns it off.
 
@@ -248,6 +250,7 @@ Every secret accepts a `_FILE` variant (for Docker/Podman secrets):
 | `PASSLATCH_SETUP_TOKEN` | (generated) | Preset setup token, 16+ characters. Secret. |
 | `PASSLATCH_SESSION_IDLE_TIMEOUT` | `30m` | Session ends after this long without requests. |
 | `PASSLATCH_SESSION_MAX_LIFETIME` | `12h` | Absolute session lifetime. |
+| `PASSLATCH_EXTENSION_SESSION_MAX_LIFETIME` | `720h` | Absolute lifetime of a browser extension's session (its token is kept in the browser's memory, so closing the browser ends it sooner). |
 | `PASSLATCH_FRESH_AUTH_WINDOW` | `5m` | How recent a sign-in must be to change the password, delete the account or remove a passkey. |
 | `PASSLATCH_MAX_ITEM_SIZE` | `65536` | Maximum ciphertext bytes per item. |
 | `PASSLATCH_MAX_ITEMS_PER_USER` | `10000` | |

@@ -91,8 +91,11 @@ or its backups does not reveal vault contents.**
   signs in: it needs a live server session, whose token stays in memory, so
   after a browser restart or the session's end the master password is
   needed. While a PIN is on, the extension keeps that session alive while
-  locked, up to the server's maximum session lifetime. The master password
-  is asked every 14 days. A PIN does not resist malware that copies the
+  locked, up to the extension session lifetime
+  (`PASSLATCH_EXTENSION_SESSION_MAX_LIFETIME`, 30 days by default; web
+  sessions keep `PASSLATCH_SESSION_MAX_LIFETIME`, 12 hours). Only a request
+  with an extension `Origin` gets that longer lifetime, and it still needs
+  the full sign-in, second factor included. A PIN does not resist malware that copies the
   browser's files (it can try every PIN offline); that is a compromised
   device, which is out of scope below.
 
