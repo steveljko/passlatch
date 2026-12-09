@@ -33,6 +33,13 @@ export function hostMatches(itemHost: string, page: string): boolean {
   return b === a || b.endsWith('.' + a);
 }
 
+/** Whether an item is saved for exactly this host (www. aside), not only
+ *  for a parent domain of it. */
+export function sameHost(itemHost: string, page: string): boolean {
+  const a = strip(itemHost);
+  return !!a && a === strip(page);
+}
+
 /** Login items for the page, best match first. */
 export function itemsForPage(items: VaultItem[], page: string | null): VaultItem[] {
   if (!page) return [];

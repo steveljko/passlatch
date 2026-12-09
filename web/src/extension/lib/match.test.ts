@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newItemData, type VaultItem } from '../../lib/vault/types';
-import { hostMatches, itemsForPage, pageHost, search } from './match';
+import { hostMatches, itemsForPage, pageHost, sameHost, search } from './match';
 import { originPattern, serverOrigin } from './settings';
 
 const item = (name: string, url?: string, username?: string): VaultItem => ({
@@ -39,6 +39,16 @@ describe('site matching', () => {
     expect(search(items, 'git').map((i) => i.data.name)).toEqual(['GitHub', 'GitLab']);
     expect(search(items, 'git fox').map((i) => i.data.name)).toEqual(['GitLab']);
     expect(search(items, '').length).toBe(3);
+  });
+});
+
+describe('same host', () => {
+  it('is the host itself, www aside, never a subdomain or parent', () => {
+    expect(sameHost('example.com', 'example.com')).toBe(true);
+    expect(sameHost('www.example.com', 'example.com')).toBe(true);
+    expect(sameHost('example.com', 'blog.example.com')).toBe(false);
+    expect(sameHost('blog.example.com', 'example.com')).toBe(false);
+    expect(sameHost('', 'example.com')).toBe(false);
   });
 });
 

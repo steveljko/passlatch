@@ -8,7 +8,7 @@
   import type { Capture } from './lib/capture';
   import { message } from './lib/errors';
   import { ask, clickProblem, followSize, toPage, visibility, whoami } from './lib/frame';
-  import { itemsForPage } from './lib/match';
+  import { itemHost, itemsForPage, sameHost } from './lib/match';
   import { session } from './lib/session.svelte';
   import Unlock from './ui/Unlock.svelte';
 
@@ -26,10 +26,22 @@
   let seen = () => true;
 
   const matches = $derived(cap && vault.ready ? itemsForPage(vault.items, cap.host) : []);
-  /** The item this login updates: same site, same username. */
-  const existing = $derived<VaultItem | undefined>(cap ? matches.find((i) => (i.data.username ?? '') === username.trim()) : undefined);
+  /** Items saved for exactly this host. Only these can be updated from
+   *  here: a page on a subdomain (user content, a compromised blog) must
+   *  not be able to rewrite the password saved for the parent domain. */
+  const exact = $derived(cap ? matches.filter((i) => sameHost(itemHost(i.data.url), cap!.host)) : []);
+  /** The item this login updates: same host, same username. */
+  const existing = $derived<VaultItem | undefined>(exact.find((i) => (i.data.username ?? '') === username.trim()));
+  /** A parent domain's item has this username: the login is known, so say
+   *  nothing, whatever the password. Deciding without looking at the
+   *  password keeps the bar from telling a subdomain page whether a
+   *  password it filled in is the one saved. */
+  const parentHasUser = $derived(!!cap?.username && !existing && matches.some((i) => (i.data.username ?? '') === cap!.username));
   const unchanged = $derived(
-    !!cap && (existing ? existing.data.password === cap.password : !cap.username && matches.some((i) => i.data.password === cap!.password)),
+    !!cap &&
+      (existing
+        ? existing.data.password === cap.password
+        : parentHasUser || (!cap.username && exact.some((i) => i.data.password === cap!.password))),
   );
   const ready = $derived(session.status !== 'loading' && (session.status !== 'open' || vault.ready));
 
