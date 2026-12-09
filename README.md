@@ -137,6 +137,10 @@ authenticator code.
   database or backup still reveals nothing.
 - User verification is required every time, so the passkey is already
   two factors and no second step is asked for.
+- Either one is enough: once a passkey may sign in, signing in with the
+  master password no longer asks for it. Passkeys that are only a second
+  factor, and an authenticator app, are still asked for after the master
+  password.
 - A synced passkey is as safe as the account it syncs with (Apple or
   Google) plus your device passcode.
 - Keep the master password and Emergency Kit: they are how you get in

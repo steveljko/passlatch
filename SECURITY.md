@@ -53,7 +53,11 @@ or its backups does not reveal vault contents.**
   The sign-in is a discoverable assertion with user verification required
   and checked on the server, so the request names no account and a passkey
   without Touch ID or a PIN is refused. Allowing it needs a fresh sign-in
-  with the master password; turning it off does not. Anyone who has the
+  with the master password; turning it off does not. Such a passkey is an
+  alternative to the master password, not a second factor after it: if it
+  is the only one, the master password and Secret Key sign in without a
+  second step (keep an authenticator app or a second-factor passkey for
+  one). Anyone who has the
   passkey and can pass its verification (for example a synced passkey on a
   compromised Apple or Google account with the device passcode) gets the
   whole vault, as with the master password and Secret Key together.
