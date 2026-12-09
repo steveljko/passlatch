@@ -67,6 +67,23 @@ func TestAdminChangesNeedFreshLogin(t *testing.T) {
 	admin.Must(200, "PUT", "/api/v1/admin/settings", map[string]any{"signupPolicy": "open"}, nil)
 }
 
+// A passkey refreshes the sign-in time only with user verification (Touch
+// ID, a PIN), not with a touch alone.
+func TestPasskeyUnlockNeedsUserVerification(t *testing.T) {
+	_, admin := setupServer(t, "sqlite", "single", nil)
+	if r := admin.AddPasskey("Key", vaultWrap, secretWrap); r.Status != 201 {
+		t.Fatalf("add passkey: %d %s", r.Status, r.Body)
+	}
+	admin.Authn.Options.UserNotVerified = true
+	if r := admin.PasskeyLogin(); r.Status != 401 {
+		t.Fatalf("without user verification: %d %s", r.Status, r.Body)
+	}
+	admin.Authn.Options.UserNotVerified = false
+	if r := admin.PasskeyLogin(); r.Status != 200 {
+		t.Fatalf("with user verification: %d %s", r.Status, r.Body)
+	}
+}
+
 func TestUntrustedProxyWarnsOnce(t *testing.T) {
 	env, admin := setupServer(t, "sqlite", "single", nil)
 	admin.Header = http.Header{"X-Forwarded-For": {"203.0.113.9"}}

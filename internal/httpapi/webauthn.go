@@ -186,7 +186,9 @@ func (s *Server) handleWebAuthnLoginOptions(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "no_passkeys", "no passkeys registered")
 		return
 	}
-	assertion, data, err := wa.BeginLogin(wu, webauthn.WithUserVerification(protocol.VerificationPreferred))
+	// Required: this marks the session as freshly signed in, which unlocks
+	// password changes and account deletion, so a touch alone is not enough.
+	assertion, data, err := wa.BeginLogin(wu, webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -241,7 +243,7 @@ func (s *Server) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	cred, err := wa.ValidateLogin(wu, *c.data, parsed)
-	if err != nil {
+	if err != nil || !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
 		fail()
 		return
 	}
