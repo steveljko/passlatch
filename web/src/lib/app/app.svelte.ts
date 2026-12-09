@@ -155,6 +155,58 @@ class App {
     return 'done';
   }
 
+  /**
+   * Sign in with a passkey alone: it proves who you are (with Touch ID or a
+   * device PIN), and its PRF output unwraps the vault key and the Secret Key
+   * the server keeps for it. No master password, Secret Key or second factor.
+   */
+  async signInWithPasskey(): Promise<void> {
+    const remembered = await getMeta<string>('email').catch(() => undefined);
+    const deviceId = remembered ? await getMeta<string>('device:' + remembered).catch(() => undefined) : undefined;
+    const o = await call(api.POST('/auth/passkey/options', { body: {} }));
+    const publicKey = { ...requestOptions(o.options as Record<string, unknown>), userVerification: 'required' as const };
+    const cred = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+    if (!cred) throw new Error('No passkey was used.');
+    const prf = prfOutput(cred);
+    // Without PRF nothing can be unwrapped: stop before the server signs in.
+    if (!prf) throw new PasskeyCannotUnlock();
+    const rawId = toBase64url(new Uint8Array(cred.rawId));
+    try {
+      const r = await call(api.POST('/auth/passkey/finish', { body: { ceremonyId: o.ceremonyId, credential: credentialJSON(cred), deviceId, deviceName: deviceName() } }));
+      const session = r.session!;
+      setCsrf(session.csrfToken);
+      let vaultKey: Uint8Array;
+      let sk: Uint8Array;
+      const kv = prfDerive(prf, 'vault-key');
+      const ks = prfDerive(prf, 'server-secret-key');
+      try {
+        vaultKey = openPacked(kv, fromBase64(r.prfWrappedKey!), AD_PRF_VAULT + rawId);
+        sk = openPacked(ks, fromBase64(r.prfWrappedSecretKey!), AD_PRF_SECRET + rawId);
+      } catch {
+        void call(api.POST('/auth/logout')).catch(() => undefined);
+        setCsrf(null);
+        throw new PasskeyCannotUnlock();
+      } finally {
+        wipe(kv);
+        wipe(ks);
+      }
+      const email = normalizeEmail(session.user!.email!);
+      this.user = session.user!;
+      this.km = session.keys ?? (await call(api.GET('/account/keys')));
+      openWithVaultKey(this.km, vaultKey, sk);
+      await setMeta('device:' + email, session.deviceId);
+      // Kept like after a password sign-in, so the master password also
+      // unlocks this device; the passkey unlocks it too.
+      await storeWithDeviceKey(email, sk);
+      wipe(sk);
+      await this.#remember();
+      await this.#cachePrf(rawId, r.prfWrappedKey!);
+      await this.#enterVault();
+    } finally {
+      wipe(prf);
+    }
+  }
+
   /** Step 2: passkey or security key. */
   async completeMfa(): Promise<void> {
     if (!this.#pending) throw new Error('nothing to complete');

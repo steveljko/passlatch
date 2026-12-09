@@ -1,7 +1,8 @@
 <script lang="ts">
   import { ApiError } from '../lib/api/client';
   import { WrongCredentials, WrongSecretKey } from '../lib/app/account';
-  import { app, NeedSecretKey } from '../lib/app/app.svelte';
+  import { app, NeedSecretKey, PasskeyCannotUnlock } from '../lib/app/app.svelte';
+  import { webauthnAvailable } from '../lib/app/webauthn';
   import { parseSecretKey } from '../lib/crypto/secretkey';
   import Icon from '../lib/ui/Icon.svelte';
   import SecretKeyField from '../lib/ui/SecretKeyField.svelte';
@@ -24,6 +25,7 @@
   let knownDevice = !!start?.knownDevice;
 
   const canSignUp = $derived(!!app.info?.features?.signup);
+  const passkeySignIn = $derived(!!app.info?.features?.webauthn && webauthnAvailable());
   const isMock = import.meta.env.MODE === 'mock';
 
 
@@ -78,13 +80,22 @@
     await run(() => app.completeMfa());
   }
 
+  async function withPasskey() {
+    error = null;
+    await run(() => app.signInWithPasskey());
+  }
+
   async function run(fn: () => Promise<void>) {
     busy = true;
     try {
       await fn();
       password = '';
     } catch (err) {
-      if (err instanceof WrongCredentials) error = 'That email and master password don’t match. Check both and try again.';
+      if (err instanceof PasskeyCannotUnlock) error = err.message;
+      else if (err instanceof ApiError && err.code === 'passkey_not_for_sign_in')
+        error = 'This passkey is only a second step. Sign in with your master password, then allow it under Settings → Security.';
+      else if (err instanceof ApiError && err.code === 'login_failed' && step !== 'password') error = 'That passkey isn’t registered on this server.';
+      else if (err instanceof WrongCredentials) error = 'That email and master password don’t match. Check both and try again.';
       else if (err instanceof NeedSecretKey) {
         afterMfa = true;
         step = 'secret';
@@ -173,8 +184,14 @@
           </button>
         {/if}
         {#if step === 'password'}<button type="button" class="link" onclick={() => (step = 'forgot')}>Forgot master password?</button>{/if}
-        {#if canSignUp && step === 'email'}<button type="button" class="link" onclick={() => (app.screen = 'signup')}>Create an account</button>{/if}
       </div>
+      {#if passkeySignIn && (step === 'email' || step === 'password')}
+        <div class="or" aria-hidden="true"><span>or</span></div>
+        <button type="button" class="btn btn-secondary btn-lg" disabled={busy} onclick={withPasskey}><Icon name="fingerprint" /> Sign in with a passkey</button>
+      {/if}
+      {#if canSignUp && step === 'email'}
+        <div class="links"><button type="button" class="link" onclick={() => (app.screen = 'signup')}>Create an account</button></div>
+      {/if}
       {#if isMock && step === 'password'}
         <p class="mock">Mock backend · password: <span class="mono">correct horse battery staple</span></p>
       {/if}
@@ -208,6 +225,20 @@
   }
   .hint {
     font-size: 12px;
+  }
+  .or {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .or::before,
+  .or::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--hairline);
   }
   .links {
     display: flex;
