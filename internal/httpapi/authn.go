@@ -143,7 +143,8 @@ func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		errBadRequest(w, "invalid email address")
 		return
 	}
-	if !s.allow(w, "login:acct:"+email) {
+	acctNet, acct := s.loginKeys(r, email)
+	if !s.allow(w, acctNet) || !s.allowLimiter(w, s.accounts, acct) {
 		return
 	}
 	var record []byte
@@ -218,10 +219,12 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	ipKey, acctKey := "login:ip:"+ip, "login:acct:"+p.email
+	ipKey := "login:ip:" + ip
+	acctNet, acct := s.loginKeys(r, p.email)
 	if err := s.opaque.LoginFinish(req.KE3, p.state); err != nil || p.userID == "" {
 		s.limiter.Fail(ipKey)
-		s.limiter.Fail(acctKey)
+		s.limiter.Fail(acctNet)
+		s.accounts.Fail(acct)
 		if p.userID != "" {
 			s.audit.Record(r.Context(), audit.Event{UserID: p.userID, Action: audit.LoginFailed, IP: ip})
 		}
@@ -234,7 +237,8 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Succeed(ipKey)
-	s.limiter.Succeed(acctKey)
+	s.limiter.Succeed(acctNet)
+	s.accounts.Succeed(acct)
 	ctx := r.Context()
 
 	// Re-authentication from a signed-in session refreshes that session

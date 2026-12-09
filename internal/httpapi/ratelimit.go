@@ -44,6 +44,19 @@ func DefaultLimitPolicy() LimitPolicy {
 	}
 }
 
+// AccountLimitPolicy is for failed sign-ins to one account from all
+// networks together: no request budget to speak of, and lockouts only
+// after 50 failures (1 minute, doubling to 15 minutes). Failures from one
+// network lock out much sooner under the default policy, so locking an
+// account out for everyone takes many networks.
+func AccountLimitPolicy() LimitPolicy {
+	return LimitPolicy{
+		Burst: 1 << 20, Per: time.Millisecond, FreeFailures: 50,
+		BaseLockout: time.Minute, MaxLockout: 15 * time.Minute,
+		ForgetAfter: time.Hour, MaxKeys: 100000, CleanEveryKeys: 1000,
+	}
+}
+
 type MemoryLimiter struct {
 	mu     sync.Mutex
 	p      LimitPolicy

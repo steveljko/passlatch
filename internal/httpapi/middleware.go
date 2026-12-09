@@ -301,9 +301,36 @@ func (s *Server) limited(scope string, h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// loginKeys are the limiter keys for sign-in attempts on an account: one
+// for the account from the caller's network (an IPv4 address, an IPv6
+// /56), which locks out after a few failures, and one for the account
+// from everywhere, checked against s.accounts. Locking out by account
+// alone would let anyone keep a known address from signing in.
+func (s *Server) loginKeys(r *http.Request, email string) (acctNet, acct string) {
+	return "login:acct:" + email + "|" + network(s.clientIP(r)), "login:acct:" + email
+}
+
+// network is the address block one client usually has: the IPv4 address
+// itself, or the IPv6 /56 (a typical home allocation).
+func network(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || a.Is4() {
+		return ip
+	}
+	p, err := a.Prefix(56)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 // allow checks one limiter key and writes 429 when refused.
 func (s *Server) allow(w http.ResponseWriter, key string) bool {
-	ok, wait := s.limiter.Allow(key)
+	return s.allowLimiter(w, s.limiter, key)
+}
+
+func (s *Server) allowLimiter(w http.ResponseWriter, l Limiter, key string) bool {
+	ok, wait := l.Allow(key)
 	if ok {
 		return true
 	}

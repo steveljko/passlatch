@@ -63,6 +63,10 @@ type Server struct {
 	totp     *auth.TOTP
 	// iconFetches limits icon requests that reach the network, per user.
 	iconFetches Limiter
+	// accounts counts failed sign-ins per account from every network
+	// together. Its threshold is high: per-network failures lock out
+	// early (see loginKeys), so one attacker cannot lock someone out.
+	accounts Limiter
 
 	logins   *auth.Ephemeral[pendingLogin]
 	regs     *auth.Ephemeral[pendingRegistration]
@@ -92,6 +96,7 @@ func New(d Deps) *Server {
 			BaseLockout: time.Second, MaxLockout: time.Second,
 			ForgetAfter: time.Hour, MaxKeys: 100000, CleanEveryKeys: 1000,
 		}),
+		accounts: NewMemoryLimiter(AccountLimitPolicy()),
 		logins:   auth.NewEphemeral[pendingLogin](50000),
 		regs:     auth.NewEphemeral[pendingRegistration](10000),
 		ceremony: auth.NewEphemeral[pendingCeremony](50000),
