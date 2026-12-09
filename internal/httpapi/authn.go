@@ -254,19 +254,10 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	name := strings.TrimSpace(req.DeviceName)
-	if utf8.RuneCountInString(name) > 100 {
-		name = string([]rune(name)[:100])
-	}
-	// An empty name keeps a known device's name; new devices get a default.
-	dev := &store.Device{ID: req.DeviceID, UserID: u.ID, Name: name}
-	created, err := s.store.UpsertDevice(ctx, dev)
+	dev, err := s.signInDevice(r, u, req.DeviceID, req.DeviceName)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
-	}
-	if created {
-		s.audit.Record(ctx, audit.Event{UserID: u.ID, Action: audit.NewDevice, IP: ip})
 	}
 	methods, err := s.mfaMethods(ctx, u.ID)
 	if err != nil {
@@ -300,6 +291,24 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, p *princip
 
 // handOver gives a new session token to the client: in the response body
 // for the browser extension, in the cookie for everyone else.
+// signInDevice records the device a sign-in comes from. An empty name keeps
+// a known device's name; new devices get a default.
+func (s *Server) signInDevice(r *http.Request, u *store.User, id, name string) (*store.Device, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > 100 {
+		name = string([]rune(name)[:100])
+	}
+	dev := &store.Device{ID: id, UserID: u.ID, Name: name}
+	created, err := s.store.UpsertDevice(r.Context(), dev)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		s.audit.Record(r.Context(), audit.Event{UserID: u.ID, Action: audit.NewDevice, IP: s.clientIP(r)})
+	}
+	return dev, nil
+}
+
 func (s *Server) handOver(w http.ResponseWriter, r *http.Request, token string, x *store.Session, resp *sessionResponse) {
 	if extensionClient(r) {
 		resp.Token = token
