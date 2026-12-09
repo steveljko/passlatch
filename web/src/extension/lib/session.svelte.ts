@@ -43,9 +43,15 @@ class ExtSession {
   quick = $state<QuickState>({ pin: false, due: false });
 
   #pending: Pending | null = null;
+  #touchOnOpen = true;
   #auth: SessionState['auth'] | null = null;
 
-  async init(): Promise<void> {
+  /**
+   * Find out where things stand. `touch: false` for pages that open on
+   * their own (the save bar), so they do not hold off auto-lock.
+   */
+  async init(opts: { touch?: boolean } = {}): Promise<void> {
+    this.#touchOnOpen = opts.touch !== false;
     const settings = await loadSettings();
     this.server = settings.server;
     if (!settings.server) {
@@ -107,7 +113,7 @@ class ExtSession {
         secretKey: fromBase64(s.keys.secretKey),
         priv: s.keys.kemSeed && s.keys.sigSeed ? { kemSeed: fromBase64(s.keys.kemSeed), sigSeed: fromBase64(s.keys.sigSeed) } : null,
       });
-      await this.touch();
+      if (this.#touchOnOpen) await this.touch();
       this.status = 'open';
       void vault.open(s.auth.userId, s.auth.email, { offlineCache: false });
       return;
